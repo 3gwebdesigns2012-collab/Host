@@ -24,7 +24,8 @@ class TempSectionRenderDiagnosticTest extends TestCase
         $viewData = 'n/a';
         try {
             $picked = array_intersect_key($r->viewData(), array_flip([
-                'section', 'title', 'active', 'hostingTab', 'projectPackages', 'hostingPackages',
+                'section', 'title', 'active', 'hostingTab', 'ispIntegrationUnavailable', 'seoProviderEnabled',
+                'projectMilestones', 'briefs', 'projectPackages', 'hostingPackages',
             ]));
             $encoded = [];
             foreach ($picked as $k => $v) {
@@ -37,10 +38,19 @@ class TempSectionRenderDiagnosticTest extends TestCase
             $viewData = 'ERR:'.get_class($e).':'.$e->getMessage();
         }
         $text = trim(preg_replace('/\s+/', ' ', strip_tags($main)));
+        $compiled = 'compiled:none';
+        foreach (glob(storage_path('framework/views/*.php')) ?: [] as $cv) {
+            $src = (string) @file_get_contents($cv);
+            if (strpos($src, '$section===') !== false && strpos($src, 'Hosting workspace') !== false) {
+                $p = strpos($src, '$section===');
+                $compiled = 'compiled:'.basename($cv).' :: '.str_replace("\n", ' ', substr($src, max(0, $p - 60), 700));
+                break;
+            }
+        }
         return 'status='.$r->getStatusCode()
             .' title=['.$title.'] h1=['.$h1.']'
             .' viewData='.$viewData
-            .' mainlen='.strlen($main).' maintext='.substr($text, 0, 260);
+            .' mainlen='.strlen($main).' maintext='.substr($text, 0, 600).' '.$compiled;
     }
 
     public function test_diag_portal_hosting(): void

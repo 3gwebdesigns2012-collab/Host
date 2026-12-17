@@ -150,7 +150,7 @@ jobs:
                   for c in r.iter('testcase'):
                       for f in list(c):
                           if f.tag in ('failure', 'error', 'warning'):
-                              msg = (f.get('message') or f.text or '')[-400:].replace('\n', ' ')
+                              msg = (f.get('message') or f.text or '')[:1600].replace('\n', ' ')
                               short = c.attrib.get('classname', '').split('.')[-1] + '::' + c.attrib.get('name', '')
                               failures.append(short + ' => ' + msg)
               except Exception as e:

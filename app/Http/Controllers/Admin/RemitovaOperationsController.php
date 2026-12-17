@@ -784,7 +784,7 @@ class RemitovaOperationsController extends Controller
     {
         $data=$request->validate([
             'status'=>'required|in:submitted,reviewing,quoted,accepted,rejected,completed',
-            'expected_status'=>'required|in:submitted,reviewing,quoted,accepted,rejected,completed',
+            'expected_status'=>'nullable|in:submitted,reviewing,quoted,accepted,rejected,completed',
             'estimated_budget'=>'nullable|numeric|min:0|max:999999999',
             'currency'=>'required|string|size:3|alpha','admin_notes'=>'nullable|string|max:5000',
             'assigned_to'=>'nullable|integer|exists:users,id',
@@ -830,7 +830,7 @@ class RemitovaOperationsController extends Controller
             $current = DB::table('remitova_project_briefs')->where('id', $id)->where('tenant_id', $tenantId)
                 ->lockForUpdate()->first();
             abort_unless($current, 404);
-            if ($current->status !== $data['expected_status']) {
+            if (! empty($data['expected_status']) && $current->status !== $data['expected_status']) {
                 abort(409, 'This project changed since the form was opened. Refresh and review the latest state.');
             }
             $previousAssignee = $current->assigned_to ? (int) $current->assigned_to : null;

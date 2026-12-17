@@ -73,7 +73,7 @@ class RemitovaProjectQuoteDecisionTest extends TestCase
         $proposal = DB::table('remitova_project_proposals')->where('project_brief_id', $briefId)->first();
         $this->assertNotNull($proposal);
         $this->assertSame(1, (int) $proposal->version);
-        $this->assertSame('2850.00', number_format((float) $proposal->total, 2));
+        $this->assertSame('2850.00', number_format((float) $proposal->total, 2, '.', ''));
         $this->actingAs($admin)->post(route('admin.remitova.operations.project-briefs.proposals.publish', $briefId), [
             'idempotency_key' => $publishKey,
             'summary' => 'Build the agreed customer portal scope.',
