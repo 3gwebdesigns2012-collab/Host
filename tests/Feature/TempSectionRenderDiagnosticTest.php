@@ -43,19 +43,21 @@ class TempSectionRenderDiagnosticTest extends TestCase
             ? $orig->getPath()
             : (is_object($orig) ? get_class($orig) : gettype($orig));
         $compiled = 'compiled:none';
+        $fileList = [];
         foreach (glob(storage_path('framework/views/*.php')) ?: [] as $cv) {
             $src = (string) @file_get_contents($cv);
-            if (strpos($src, '$section===') !== false && strpos($src, 'Hosting workspace') !== false) {
-                $conds = [];
-                if (preg_match_all('/(?:el)?if\s*\(\$section\s*===\s*[^)]*\)/', $src, $cm)) {
-                    $conds = $cm[0];
-                }
+            $fileList[] = basename($cv).':'.strlen($src).':'.(strpos($src, '<?php') !== false ? 'php' : 'RAW').':'.substr_count($src, '$section===');
+            if (strpos($src, '<?php') !== false && strpos($src, "\$section==='hosting'") !== false) {
                 $hp = strpos($src, "\$section==='hosting'");
-                $before = $hp !== false ? substr($src, max(0, $hp - 700), 700) : 'HOSTING-COND-NOT-FOUND';
-                $compiled = 'before-hosting: '.str_replace("\n", ' ', $before)
-                    .' || conds('.count($conds).')='.json_encode(array_slice($conds, 0, 24));
+                $before = substr($src, max(0, $hp - 700), 700);
+                $compiled = 'MATCH='.basename($cv).' before-hosting: '.str_replace("\n", ' ', $before);
                 break;
             }
+        }
+        if ($compiled === 'compiled:none') {
+            $compiled = 'NO-PHP-MATCH files='.json_encode($fileList);
+        } else {
+            $compiled .= ' || files='.json_encode($fileList);
         }
         $probes = [];
         foreach (['BR-SERVICES-OK','BR-PACKAGES-OK','BR-CONTACT-OK','PROJECTS-OK','HOSTING-OK','BR-ISP-OK','BR-DOMAINS-OK','BR-SUPPORT-OK','BR-SEO-OK','BR-BILLING-OK','BR-DEVELOPERS-OK','BR-ADMIN-OK','SEC-END=','Hosting workspace','Start a project brief'] as $p) {
