@@ -1004,7 +1004,7 @@ class RemitovaOperationsController extends Controller
             abort_unless($brief, 404);
             $actingUser = auth()->user();
             if ($actingUser && ! empty($actingUser->tenant_id)
-                && ! (method_exists($actingUser, 'isGlobalSuperAdmin') && $actingUser->isGlobalSuperAdmin())
+                && ! (bool) ($actingUser->is_global_super_admin ?? false)
                 && (int) $brief->tenant_id !== (int) $actingUser->tenant_id) {
                 abort(404);
             }

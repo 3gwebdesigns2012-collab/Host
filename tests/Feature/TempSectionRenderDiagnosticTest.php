@@ -47,21 +47,27 @@ class TempSectionRenderDiagnosticTest extends TestCase
             $src = (string) @file_get_contents($cv);
             if (strpos($src, '$section===') !== false && strpos($src, 'Hosting workspace') !== false) {
                 $conds = [];
-                if (preg_match_all('/\$section\s*===\s*[^)]*\)/', $src, $cm)) {
+                if (preg_match_all('/(?:el)?if\s*\(\$section\s*===\s*[^)]*\)/', $src, $cm)) {
                     $conds = $cm[0];
                 }
                 $hp = strpos($src, "\$section==='hosting'");
-                $before = $hp !== false ? substr($src, max(0, $hp - 600), 600) : 'HOSTING-COND-NOT-FOUND';
-                $compiled = 'conds('.count($conds).')='.json_encode(array_slice($conds, 0, 20))
-                    .' || before-hosting: '.str_replace("\n", ' ', $before);
+                $before = $hp !== false ? substr($src, max(0, $hp - 700), 700) : 'HOSTING-COND-NOT-FOUND';
+                $compiled = 'before-hosting: '.str_replace("\n", ' ', $before)
+                    .' || conds('.count($conds).')='.json_encode(array_slice($conds, 0, 24));
                 break;
             }
+        }
+        $probes = [];
+        foreach (['BR-SERVICES-OK','BR-PACKAGES-OK','BR-CONTACT-OK','PROJECTS-OK','HOSTING-OK','BR-ISP-OK','BR-DOMAINS-OK','BR-SUPPORT-OK','BR-SEO-OK','BR-BILLING-OK','BR-DEVELOPERS-OK','BR-ADMIN-OK','SEC-END=','Hosting workspace','Start a project brief'] as $p) {
+            $probes[] = $p.(strpos($content, $p) !== false ? ':Y' : ':n');
         }
         return 'status='.$r->getStatusCode()
             .' title=['.$title.'] h1=['.$h1.']'
             .' view='.$viewPath
             .' viewData='.$viewData
-            .' mainlen='.strlen($main).' maintext='.substr($text, 0, 500).' || '.$compiled;
+            .' fulllen='.strlen($content).' mainlen='.strlen($main)
+            .' probes='.implode(',', $probes)
+            .' maintext='.substr($text, 0, 350).' || '.$compiled;
     }
 
     public function test_diag_portal_hosting(): void
