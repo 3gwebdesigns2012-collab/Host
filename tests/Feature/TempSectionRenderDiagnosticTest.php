@@ -55,10 +55,20 @@ class TempSectionRenderDiagnosticTest extends TestCase
             $fileList[] = $bn.':'.strlen($src).':'.(strpos($src, '<?php') !== false ? 'p' : 'R').':'.substr_count($src, '$section===');
             if (strpos($src, '<?php') !== false && strpos($src, "\$section==='hosting'") !== false && $compiled === 'compiled:none') {
                 $hp = strpos($src, "\$section==='hosting'");
-                $compiled = 'MATCH='.$bn.' env'.substr_count($src, '$__env').' atif'.substr_count($src, '@if(')
-                    .' elseifphp'.substr_count($src, 'elseif($section').' rawelseif'.substr_count($src, '@elseif($section')
-                    .' head='.json_encode(substr($src, 0, 200))
-                    .' before='.json_encode(substr($src, max(0, $hp - 350), 350));
+                $etcs = [];
+                $off = 0;
+                while (($q = strpos($src, 'elseif($section', $off)) !== false && count($etcs) < 10) {
+                    $etcs[] = json_encode(substr($src, max(0, $q - 22), 60));
+                    $off = $q + 5;
+                }
+                $firstRawIf = strpos($src, '@if(');
+                $transition = $firstRawIf === false ? 'none' : json_encode(substr($src, max(0, $firstRawIf - 130), 240));
+                $compiled = 'MATCH='.$bn.' env'.substr_count($src, '$__env').' phpif'.substr_count($src, '<?php if($section')
+                    .' atif'.substr_count($src, '@if(').' elseifphp'.substr_count($src, 'elseif($section')
+                    .' rawelseif'.substr_count($src, '@elseif($section')
+                    .' nphp='.substr_count($src, '<?php').' nphpend='.substr_count($src, '?>')
+                    .' etcs='.implode(' ~ ', $etcs)
+                    .' firstRawIfCtx='.$transition;
             }
         }
         $compiled .= ' || identity='.json_encode($identity).' want='.json_encode($want)
