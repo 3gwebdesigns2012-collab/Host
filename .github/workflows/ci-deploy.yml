@@ -157,7 +157,7 @@ jobs:
                   print('::error::junit parse error: ' + str(e))
           if failures:
               body = ' || '.join(failures)
-              print('::error::PHPUNIT ' + str(len(failures)) + ' FAILURE(S) => ' + body[:12000])
+              print('::error::PHPUNIT ' + str(len(failures)) + ' FAILURE(S) => ' + body[:60000])
           elif os.path.exists('/tmp/phpunit.log'):
               tail = open('/tmp/phpunit.log', errors='replace').read()[-3500:].replace('\r', '').replace('\n', ' | ')
               print('::error::PHPUNIT TAIL => ' + tail[:1800])
@@ -166,6 +166,16 @@ jobs:
           PYEOF
             exit 1
           }
+
+      - name: Upload PHPUnit JUnit report and log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phpunit-report
+          path: |
+            /tmp/junit.xml
+            /tmp/phpunit.log
+          if-no-files-found: ignore
 
   deploy-hostinger:
     name: Zero-Prompt Hostinger Deploy (SSH or FTP)
