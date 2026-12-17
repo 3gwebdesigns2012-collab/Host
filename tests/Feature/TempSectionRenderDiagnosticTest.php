@@ -43,17 +43,26 @@ class TempSectionRenderDiagnosticTest extends TestCase
             ? $orig->getPath()
             : (is_object($orig) ? get_class($orig) : gettype($orig));
         $compiled = 'compiled:none';
+        $want = array(md5($viewPath), sha1($viewPath), md5(str_replace(base_path().'/', '', $viewPath)));
         $fileList = [];
+        $identity = [];
         foreach (glob(storage_path('framework/views/*.php')) ?: [] as $cv) {
             $src = (string) @file_get_contents($cv);
-            $fileList[] = basename($cv).':'.strlen($src).':'.(strpos($src, '<?php') !== false ? 'php' : 'RAW').':'.substr_count($src, '$section===');
-            if (strpos($src, '<?php') !== false && strpos($src, "\$section==='hosting'") !== false) {
+            $bn = basename($cv, '.php');
+            if (in_array($bn, $want, true)) {
+                $identity[] = $bn.'=SIZE:'.strlen($src).':env'.substr_count($src, '$__env').':atif'.substr_count($src, '@if(').':phpif'.substr_count($src, '<?php if($section').':elseifphp'.substr_count($src, 'elseif($section').':rawelseif'.substr_count($src, '@elseif($section').':head='.json_encode(substr($src, 0, 220));
+            }
+            $fileList[] = $bn.':'.strlen($src).':'.(strpos($src, '<?php') !== false ? 'p' : 'R').':'.substr_count($src, '$section===');
+            if (strpos($src, '<?php') !== false && strpos($src, "\$section==='hosting'") !== false && $compiled === 'compiled:none') {
                 $hp = strpos($src, "\$section==='hosting'");
-                $before = substr($src, max(0, $hp - 700), 700);
-                $compiled = 'MATCH='.basename($cv).' before-hosting: '.str_replace("\n", ' ', $before);
-                break;
+                $compiled = 'MATCH='.$bn.' env'.substr_count($src, '$__env').' atif'.substr_count($src, '@if(')
+                    .' elseifphp'.substr_count($src, 'elseif($section').' rawelseif'.substr_count($src, '@elseif($section')
+                    .' head='.json_encode(substr($src, 0, 200))
+                    .' before='.json_encode(substr($src, max(0, $hp - 350), 350));
             }
         }
+        $compiled .= ' || identity='.json_encode($identity).' want='.json_encode($want)
+            .' compiled_cfg='.config('view.compiled').' nfiles='.count($fileList);
         if ($compiled === 'compiled:none') {
             $compiled = 'NO-PHP-MATCH files='.json_encode($fileList);
         } else {
