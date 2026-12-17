@@ -150,9 +150,12 @@ jobs:
                   for c in r.iter('testcase'):
                       for f in list(c):
                           if f.tag in ('failure', 'error', 'warning'):
-                              msg = (f.get('message') or f.text or '')
-                              if len(msg) > 1900:
-                                  msg = msg[:950] + ' …SNIP… ' + msg[-950:].replace('\n', ' ')
+                              m1 = f.get('message') or ''
+                              m2 = f.text or ''
+                              msg = m1 if len(m1) >= len(m2) else m2
+                              msg = msg.replace('\r', ' ').replace('\n', ' | ')
+                              if len(msg) > 3800:
+                                  msg = msg[:1900] + ' ...SNIP... ' + msg[-1900:]
                               short = c.attrib.get('classname', '').split('.')[-1] + '::' + c.attrib.get('name', '')
                               failures.append(short + ' => ' + msg)
               except Exception as e:
@@ -160,10 +163,10 @@ jobs:
           if failures:
               print('::error::PHPUNIT ' + str(len(failures)) + ' FAILURE(S) => ' + (' || '.join(failures))[:3900])
               chunks, cur, size = [], [], 0
-              for f in failures:
-                  if size + len(f) + 3 > 3900 and cur:
+              for fx in failures:
+                  if size + len(fx) + 3 > 3900 and cur:
                       chunks.append(cur); cur, size = [], 0
-                  cur.append(f); size += len(f) + 3
+                  cur.append(fx); size += len(fx) + 3
               if cur:
                   chunks.append(cur)
               for i, ch in enumerate(chunks, 1):
@@ -172,13 +175,14 @@ jobs:
               if summary_path:
                   with open(summary_path, 'a') as fh:
                       fh.write('## PHPUNIT ' + str(len(failures)) + " FAILURE(S)\n\n")
-                      for f in failures:
-                          fh.write('- ' + f.replace('\n', ' ')[:1500] + '\n')
+                      for fx in failures:
+                          fh.write('- ' + fx[:1500] + '\n')
           elif os.path.exists('/tmp/phpunit.log'):
               tail = open('/tmp/phpunit.log', errors='replace').read()[-3500:].replace('\r', '').replace('\n', ' | ')
               print('::error::PHPUNIT TAIL => ' + tail[:1800])
               if len(tail) > 1800:
                   print('::error::PHPUNIT TAIL 2 => ' + tail[1800:3500])
+          
           PYEOF
             exit 1
           }
