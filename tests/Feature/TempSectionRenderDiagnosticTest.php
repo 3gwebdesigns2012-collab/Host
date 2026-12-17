@@ -96,7 +96,16 @@ class TempSectionRenderDiagnosticTest extends TestCase
         foreach (['BR-SERVICES-OK','BR-PACKAGES-OK','BR-CONTACT-OK','PROJECTS-OK','HOSTING-OK','BR-ISP-OK','BR-DOMAINS-OK','BR-SUPPORT-OK','BR-SEO-OK','BR-BILLING-OK','BR-DEVELOPERS-OK','BR-ADMIN-OK','SEC-END=','Hosting workspace','Start a project brief'] as $p) {
             $probes[] = $p.(strpos($content, $p) !== false ? ':Y' : ':n');
         }
-        return 'status='.$r->getStatusCode()
+        $ex = 'none';
+        try {
+            $e = $r->baseResponse->exception ?? null;
+            if ($e) {
+                $ex = get_class($e).': '.substr((string) $e->getMessage(), 0, 500).' @ '.basename((string) $e->getFile()).':'.$e->getLine();
+            }
+        } catch (\Throwable $ee) {
+            $ex = 'exprobe:'.get_class($ee);
+        }
+        return 'EX='.$ex.' status='.$r->getStatusCode()
             .' title=['.$title.'] h1=['.$h1.']'
             .' view='.$viewPath
             .' viewData='.$viewData
