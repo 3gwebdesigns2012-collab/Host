@@ -38,19 +38,30 @@ class TempSectionRenderDiagnosticTest extends TestCase
             $viewData = 'ERR:'.get_class($e).':'.$e->getMessage();
         }
         $text = trim(preg_replace('/\s+/', ' ', strip_tags($main)));
+        $orig = $r->original;
+        $viewPath = is_object($orig) && method_exists($orig, 'getPath')
+            ? $orig->getPath()
+            : (is_object($orig) ? get_class($orig) : gettype($orig));
         $compiled = 'compiled:none';
         foreach (glob(storage_path('framework/views/*.php')) ?: [] as $cv) {
             $src = (string) @file_get_contents($cv);
             if (strpos($src, '$section===') !== false && strpos($src, 'Hosting workspace') !== false) {
-                $p = strpos($src, '$section===');
-                $compiled = 'compiled:'.basename($cv).' :: '.str_replace("\n", ' ', substr($src, max(0, $p - 60), 700));
+                $conds = [];
+                if (preg_match_all('/\$section\s*===\s*[^)]*\)/', $src, $cm)) {
+                    $conds = $cm[0];
+                }
+                $hp = strpos($src, "\$section==='hosting'");
+                $before = $hp !== false ? substr($src, max(0, $hp - 600), 600) : 'HOSTING-COND-NOT-FOUND';
+                $compiled = 'conds('.count($conds).')='.json_encode(array_slice($conds, 0, 20))
+                    .' || before-hosting: '.str_replace("\n", ' ', $before);
                 break;
             }
         }
         return 'status='.$r->getStatusCode()
             .' title=['.$title.'] h1=['.$h1.']'
+            .' view='.$viewPath
             .' viewData='.$viewData
-            .' mainlen='.strlen($main).' maintext='.substr($text, 0, 600).' '.$compiled;
+            .' mainlen='.strlen($main).' maintext='.substr($text, 0, 500).' || '.$compiled;
     }
 
     public function test_diag_portal_hosting(): void

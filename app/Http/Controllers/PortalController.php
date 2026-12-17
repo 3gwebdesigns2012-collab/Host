@@ -1318,7 +1318,7 @@ class PortalController extends BaseController
         ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
 
         try {
-            $result = DB::transaction(function () use ($data, $milestoneId, $user, $tenantId, $payloadHash) {
+            $result = DB::transaction(function () use ($request, $data, $milestoneId, $user, $tenantId, $payloadHash) {
             $milestone = DB::table('remitova_project_milestones')->where('id', $milestoneId)
                 ->where('tenant_id', $tenantId)->lockForUpdate()->first();
             abort_unless($milestone, 404);

@@ -1002,6 +1002,12 @@ class RemitovaOperationsController extends Controller
         DB::transaction(function () use ($data, $id, $assistanceId, $tenantId) {
             $brief = DB::table('remitova_project_briefs')->where('id', $id)->where('tenant_id', $tenantId)->first();
             abort_unless($brief, 404);
+            $actingUser = auth()->user();
+            if ($actingUser && ! empty($actingUser->tenant_id)
+                && ! (method_exists($actingUser, 'isGlobalSuperAdmin') && $actingUser->isGlobalSuperAdmin())
+                && (int) $brief->tenant_id !== (int) $actingUser->tenant_id) {
+                abort(404);
+            }
             $assistance = DB::table('remitova_project_estimate_assistances')->where('id', $assistanceId)
                 ->where('project_brief_id', $id)->where('tenant_id', $tenantId)->lockForUpdate()->first();
             abort_unless($assistance && in_array($assistance->status, ['draft', 'reviewed', 'dismissed'], true), 404);

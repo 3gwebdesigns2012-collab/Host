@@ -469,6 +469,10 @@ class RemitovaProjectMilestoneTest extends TestCase
         DB::table('remitova_project_briefs')->where('id', $formulaBriefId)->update([
             'title' => '=1+1', 'status' => 'reviewing',
         ]);
+        $heldBriefId = $this->makeBrief($tenantId, $customer->id);
+        DB::table('remitova_project_briefs')->where('id', $heldBriefId)->update([
+            'title' => 'Held Filter Exclusion', 'status' => 'accepted',
+        ]);
         $export = $this->get(route('admin.remitova.operations.projects.export', [
             'project_status' => 'reviewing', 'project_sort' => 'title',
         ]));
@@ -477,7 +481,7 @@ class RemitovaProjectMilestoneTest extends TestCase
         $csvContent = $export->streamedContent();
         $this->assertStringContainsString("'=1+1", $csvContent);
         $this->assertStringContainsString('Needle Website Refresh', $csvContent);
-        $this->assertStringNotContainsString('Separate Mobile Build', $csvContent);
+        $this->assertStringNotContainsString('Held Filter Exclusion', $csvContent);
         $this->assertDatabaseHas('remitova_audit_logs', [
             'user_id' => $admin->id, 'tenant_id' => $tenantId, 'action' => 'project_briefs.csv_export_requested',
         ]);
