@@ -115,12 +115,14 @@ class TempSectionRenderDiagnosticTest extends TestCase
             'role' => 'user',
         ]);
         $r = $this->actingAs($client)->get('/portal/hosting?tab=plans');
-        $this->fail('DIAG-HOSTING '.$this->describe($r));
+        $desc = $this->describe($r);
+        $this->assertStringContainsString('HOSTING-OK:Y', $desc, $desc);
     }
 
     public function test_diag_projects(): void
     {
         $r = $this->get('/projects');
-        $this->fail('DIAG-PROJECTS '.$this->describe($r));
+        $desc = $this->describe($r);
+        $this->assertStringContainsString('PROJECTS-OK:Y', $desc, $desc);
     }
 }
