@@ -154,9 +154,12 @@ jobs:
                               m2 = f.text or ''
                               msg = m1 if len(m1) >= len(m2) else m2
                               msg = msg.replace('\r', ' ').replace('\n', ' | ')
-                              if len(msg) > 3800:
-                                  msg = msg[:1900] + ' ...SNIP... ' + msg[-1900:]
                               short = c.attrib.get('classname', '').split('.')[-1] + '::' + c.attrib.get('name', '')
+                              if 'DIAG-' in msg or 'TempSectionRenderDiagnostic' in short:
+                                  if len(msg) > 3800:
+                                      msg = msg[:3800]
+                              elif len(msg) > 450:
+                                  msg = msg[:210] + ' … ' + msg[-210:]
                               failures.append(short + ' => ' + msg)
               except Exception as e:
                   print('::error::junit parse error: ' + str(e))
