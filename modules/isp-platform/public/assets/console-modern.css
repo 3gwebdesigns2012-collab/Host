@@ -1,0 +1,384 @@
+/* RemitOva console refresh: shared visual layer for owner, reseller and customer dashboards.
+   Charts stay native SVG/CSS; this file adds no chart library or remote script. */
+:root {
+  --dash-bg: #f4f7fc;
+  --dash-surface: #ffffff;
+  --dash-surface-soft: #f8faff;
+  --dash-ink: #14213d;
+  --dash-muted: #66758f;
+  --dash-line: #e4eaf3;
+  --dash-blue: #2857e5;
+  --dash-blue-soft: #edf3ff;
+  --dash-green: #138a68;
+  --dash-shadow: 0 14px 36px rgba(22, 42, 82, .07);
+  --dash-radius: 20px;
+}
+
+html { scroll-behavior: smooth; }
+body.console-modern {
+  background: radial-gradient(ellipse at 12% 0%, #eaf1ff 0, transparent 36%), var(--dash-bg);
+  color: var(--dash-ink);
+  font-family: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+html[data-theme="dark"] body.console-modern {
+  --dash-bg: #0b1230;
+  --dash-surface: #111a3d;
+  --dash-surface-soft: #0f1838;
+  --dash-ink: #f3f6ff;
+  --dash-muted: #a3b1d1;
+  --dash-line: #26356b;
+  --dash-blue: #6b96ff;
+  --dash-blue-soft: #1a2a5e;
+  --dash-green: #5fd39a;
+  --dash-shadow: 0 16px 40px rgba(0, 0, 0, .24);
+  background: radial-gradient(ellipse at 12% 0%, #162754 0, transparent 38%), var(--dash-bg);
+  color-scheme: dark;
+}
+
+body.console-modern :target,
+body.console-modern [id] { scroll-margin-top: 90px; }
+body.console-modern a { text-underline-offset: 3px; }
+body.console-modern a:focus-visible,
+body.console-modern button:focus-visible,
+body.console-modern input:focus-visible,
+body.console-modern select:focus-visible,
+body.console-modern textarea:focus-visible,
+body.console-modern summary:focus-visible,
+body.modern-client a:focus-visible,
+body.modern-client button:focus-visible,
+body.modern-client input:focus-visible,
+body.modern-client select:focus-visible,
+body.modern-client textarea:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--dash-blue) 40%, transparent);
+  outline-offset: 2px;
+}
+
+/* Shared surfaces and navigation */
+body.console-modern > .dashbar:not(.sections),
+body.admin-console > header.dashbar {
+  border-bottom: 1px solid var(--dash-line);
+  background: color-mix(in srgb, var(--dash-surface) 92%, transparent);
+  box-shadow: 0 5px 22px rgba(22, 42, 82, .045);
+  backdrop-filter: blur(14px);
+}
+body.console-modern .brand,
+body.console-modern .dashbar a { color: var(--dash-ink); }
+body.reseller-console .sections {
+  background: color-mix(in srgb, var(--dash-surface) 96%, transparent);
+  border-bottom: 1px solid var(--dash-line);
+  box-shadow: 0 8px 20px rgba(22, 42, 82, .035);
+  scrollbar-color: #aab8d1 transparent;
+}
+body.reseller-console .sections a {
+  flex: 0 0 auto;
+  padding: 8px 13px;
+  border: 1px solid transparent;
+  color: var(--dash-muted);
+  transition: background .16s ease, color .16s ease, border-color .16s ease, transform .16s ease;
+}
+body.reseller-console .sections a:hover {
+  background: var(--dash-blue-soft);
+  color: var(--dash-blue);
+  transform: translateY(-1px);
+}
+body.reseller-console .sections a.active {
+  background: linear-gradient(135deg, #2857e5, #4778f3);
+  color: #fff;
+  box-shadow: 0 5px 14px rgba(40, 87, 229, .22);
+}
+
+body.console-modern .metric,
+body.console-modern .panel,
+body.console-modern .card,
+body.console-modern .admin-head {
+  border: 1px solid var(--dash-line);
+  border-radius: var(--dash-radius);
+  background: var(--dash-surface);
+  box-shadow: var(--dash-shadow);
+}
+body.console-modern .metric {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+body.console-modern .metric::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: linear-gradient(180deg, var(--dash-blue), #48c9b0);
+  content: '';
+}
+body.console-modern .metric:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--dash-blue) 28%, var(--dash-line));
+  box-shadow: 0 18px 40px rgba(22, 42, 82, .1);
+}
+body.console-modern .metric small,
+body.console-modern .card small,
+body.console-modern .small,
+body.console-modern .empty { color: var(--dash-muted); }
+body.console-modern .metric strong,
+body.console-modern .card strong { color: var(--dash-ink); letter-spacing: -.035em; }
+body.console-modern .panel h2,
+body.console-modern .panel h3,
+body.console-modern .admin-head h1 { color: var(--dash-ink); letter-spacing: -.025em; }
+body.console-modern .panel h2 { margin-bottom: 12px; }
+body.console-modern .panel th { color: var(--dash-muted); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+body.console-modern .panel th,
+body.console-modern .panel td { border-bottom-color: var(--dash-line); }
+body.console-modern .panel tbody tr:hover { background: var(--dash-surface-soft); }
+body.console-modern .welcome {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255,255,255,.16);
+  border-radius: 26px;
+  background: radial-gradient(circle at 85% 5%, rgba(79, 190, 255, .35), transparent 32%), linear-gradient(118deg, #113b9e, #142765 65%, #101c47);
+  box-shadow: 0 22px 44px rgba(16, 39, 101, .19);
+}
+body.console-modern .welcome::after {
+  position: absolute;
+  right: -36px;
+  bottom: -90px;
+  width: 240px;
+  height: 240px;
+  border: 1px solid rgba(255,255,255,.14);
+  border-radius: 50%;
+  box-shadow: 0 0 0 28px rgba(255,255,255,.035), 0 0 0 58px rgba(255,255,255,.025);
+  content: '';
+  pointer-events: none;
+}
+body.console-modern .welcome h1 { position: relative; z-index: 1; letter-spacing: -.04em; }
+body.console-modern .welcome p { position: relative; z-index: 1; max-width: 70ch; color: rgba(255,255,255,.82); line-height: 1.65; }
+body.console-modern .notice { border: 1px solid #f0d68c; border-radius: 14px; color: #6f4d00; }
+body.console-modern .console-load-error { border-color: #eeb7c1; background: #fff0f3; color: #842b3c; }
+html[data-theme="dark"] body.console-modern .notice { border-color: #7a5a12; color: #ffe9a8; }
+html[data-theme="dark"] body.console-modern .console-load-error { border-color: #743347; background: #321a2b; color: #ffc0cb; }
+
+/* Analytics: polished SVG histograms and doughnut/pie charts, without a third-party runtime. */
+body.reseller-console .dash { max-width: 1440px; margin-top: 30px; margin-bottom: 72px; }
+body.reseller-console .ov-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+body.reseller-console .ov-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; }
+body.reseller-console .ov-grid > .panel { grid-column: span 6; min-width: 0; margin: 0; }
+body.reseller-console .ov-grid > .panel:nth-child(3) { grid-column: span 12; }
+body.console-modern .chart {
+  min-height: 176px;
+  margin: 10px 0 4px;
+  border: 1px solid color-mix(in srgb, var(--dash-line) 72%, transparent);
+  border-radius: 16px;
+  background: linear-gradient(180deg, var(--dash-surface-soft), var(--dash-surface));
+  padding: 10px;
+}
+body.console-modern .chart svg { width: 100%; height: auto; max-height: 220px; overflow: visible; }
+body.console-modern .chart .bar { fill: var(--dash-blue); transition: opacity .18s ease, transform .18s ease; transform-box: fill-box; transform-origin: bottom; }
+body.console-modern .chart .bar:hover { opacity: .76; transform: scaleY(1.04); }
+body.console-modern .chart .bar.zero { fill: #dce5f4; }
+body.console-modern .chart .axis { stroke: var(--dash-line); stroke-width: 1.5; }
+body.console-modern .chart text { fill: var(--dash-muted); font-family: 'DM Sans', system-ui, sans-serif; font-size: 10px; }
+html[data-theme="dark"] body.console-modern .chart .bar.zero { fill: #26356b; }
+html[data-theme="dark"] body.console-modern .chart svg circle[fill="#fff"] { fill: var(--dash-surface) !important; }
+html[data-theme="dark"] body.console-modern .chart svg circle[stroke] { stroke: var(--dash-line); }
+body.console-modern .ov-pie { grid-template-columns: minmax(118px, 150px) minmax(0, 1fr); gap: 16px; }
+body.console-modern .ov-pie svg { filter: drop-shadow(0 7px 12px rgba(18, 35, 74, .09)); }
+body.console-modern .ov-legend li { border-bottom-color: var(--dash-line); }
+body.console-modern .health-tile { background: var(--dash-surface-soft); border-width: 1px; border-radius: 16px; }
+body.console-modern .health-tile small,
+body.console-modern .health-tile .small { color: var(--dash-muted); }
+body.console-modern .ov-router td small { color: var(--dash-muted); }
+body.admin-console .admin-charts { align-items: stretch; }
+body.admin-console .admin-charts .card { min-width: 0; padding: 18px; }
+body.admin-console .admin-charts .chart { min-height: 168px; }
+body.admin-console .admin-charts .ov-pie { grid-template-columns: 126px minmax(0, 1fr); }
+
+/* Platform-owner navigation and content */
+body.admin-console .admin-shell { background: transparent; }
+body.admin-console .admin-drawer {
+  background: var(--dash-surface);
+  border-right-color: var(--dash-line);
+  box-shadow: 8px 0 24px rgba(22, 42, 82, .025);
+}
+body.admin-console .admin-drawer a { color: var(--dash-ink); transition: background .16s ease, color .16s ease, transform .16s ease; }
+body.admin-console .admin-drawer a:hover:not(.active) { background: var(--dash-blue-soft); color: var(--dash-blue); transform: translateX(2px); }
+body.admin-console .admin-drawer a.active { background: linear-gradient(135deg, #2857e5, #4778f3); box-shadow: 0 7px 16px rgba(40, 87, 229, .18); }
+body.admin-console .admin-drawer .drawer-group { color: var(--dash-muted); }
+body.admin-console .admin-head { gap: 16px; }
+body.admin-console .admin-head p { color: var(--dash-muted); }
+body.admin-console .admin .cards { grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); }
+body.admin-console .admin .card { min-width: 0; transition: transform .18s ease, box-shadow .18s ease; }
+body.admin-console .admin .card:hover { transform: translateY(-2px); box-shadow: 0 18px 40px rgba(22, 42, 82, .1); }
+body.admin-console .admin-drawer-backdrop { background: rgba(9, 20, 45, .55); backdrop-filter: blur(3px); }
+html[data-theme="dark"] body.admin-console .admin-drawer .drawer-group { color: var(--dash-muted); }
+html[data-theme="dark"] body.admin-console .admin-drawer .drawer-collapse { background: var(--dash-surface-soft); border-color: var(--dash-line); color: var(--dash-ink); }
+
+/* Clear form states: required controls are visually marked; native required validation remains authoritative. */
+body.console-modern .console-field-label {
+  display: block;
+  min-width: 0;
+  color: var(--dash-muted);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+body.console-modern .console-field-label > input,
+body.console-modern .console-field-label > select,
+body.console-modern .console-field-label > textarea { display: block; width: 100%; min-width: 0; margin-top: 6px; box-sizing: border-box; }
+body.console-modern .panel input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+body.console-modern .panel select,
+body.console-modern .panel textarea,
+body.console-modern .key-fields input,
+body.console-modern .key-fields select,
+body.console-modern .drawer-search input {
+  min-height: 42px;
+  border: 1px solid var(--dash-line);
+  border-radius: 11px;
+  background-color: var(--dash-surface);
+  color: var(--dash-ink);
+}
+body.console-modern .panel textarea { min-height: 92px; }
+body.console-modern .panel input::placeholder,
+body.console-modern .panel textarea::placeholder { color: color-mix(in srgb, var(--dash-muted) 74%, transparent); }
+body.console-modern .panel input:focus,
+body.console-modern .panel select:focus,
+body.console-modern .panel textarea:focus { border-color: var(--dash-blue); box-shadow: 0 0 0 3px color-mix(in srgb, var(--dash-blue) 14%, transparent); }
+body.console-modern .panel input[required]:not([type="checkbox"]):not([type="radio"]),
+body.console-modern .panel select[required],
+body.console-modern .panel textarea[required] { border-left: 3px solid var(--dash-blue); }
+body.console-modern label:has(:required)::before {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--dash-blue-soft);
+  color: var(--dash-blue);
+  content: 'Required';
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .02em;
+  vertical-align: middle;
+}
+body.console-modern form:has(:required)::before {
+  grid-column: 1 / -1;
+  display: block;
+  color: var(--dash-muted);
+  content: '* Fields marked Required must be completed.';
+  font-size: 11px;
+  line-height: 1.4;
+}
+body.console-modern .panel button:not(.danger):not(.ghost):not(.logout),
+body.admin-console .admin-head button {
+  border-radius: 11px;
+  background: linear-gradient(135deg, #2857e5, #4778f3);
+  box-shadow: 0 6px 14px rgba(40, 87, 229, .16);
+  transition: transform .16s ease, box-shadow .16s ease, filter .16s ease;
+}
+body.console-modern .panel button:not([disabled]):hover,
+body.admin-console .admin-head button:not([disabled]):hover { transform: translateY(-1px); filter: brightness(1.04); }
+body.console-modern .panel button[disabled] { opacity: .55; box-shadow: none; }
+body.console-modern .msg,
+body.console-modern [role="status"] { line-height: 1.5; }
+
+/* Customer dashboard */
+body.modern-client {
+  --dash-bg: #f4f7fc;
+  --dash-surface: #fff;
+  --dash-surface-soft: #f8faff;
+  --dash-ink: #14213d;
+  --dash-muted: #66758f;
+  --dash-line: #e4eaf3;
+  --dash-blue: #2857e5;
+  background: radial-gradient(ellipse at 90% 0%, #e9f0ff, transparent 34%), var(--dash-bg);
+  color: var(--dash-ink);
+}
+body.modern-client .client-sidebar {
+  max-height: 100vh;
+  max-height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: linear-gradient(180deg, #112d70, #091b4c 78%);
+  box-shadow: 8px 0 28px rgba(9, 27, 76, .12);
+}
+body.modern-client .client-sidebar-backdrop {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 19;
+  border: 0;
+  padding: 0;
+  background: rgba(9, 20, 45, .55);
+  backdrop-filter: blur(3px);
+  cursor: pointer;
+}
+body.modern-client .client-sidebar-backdrop[hidden] { display: none; }
+body.modern-client .client-sidebar nav a { display: flex; align-items: center; min-height: 44px; border-radius: 12px; transition: background .16s ease, transform .16s ease; }
+body.modern-client .client-sidebar nav a:hover { transform: translateX(2px); background: rgba(255,255,255,.12); }
+body.modern-client .client-sidebar nav a.active { background: linear-gradient(100deg, #2857e5, #4778f3); box-shadow: 0 7px 16px rgba(0,0,0,.16); }
+body.modern-client .client-top {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  border-bottom: 1px solid var(--dash-line);
+  background: color-mix(in srgb, var(--dash-surface) 92%, transparent);
+  box-shadow: 0 5px 20px rgba(22,42,82,.04);
+  backdrop-filter: blur(14px);
+}
+body.modern-client .client-panel,
+body.modern-client .account-card,
+body.modern-client .help-banner {
+  border: 1px solid var(--dash-line);
+  border-radius: var(--dash-radius);
+  background: var(--dash-surface);
+  box-shadow: var(--dash-shadow);
+}
+body.modern-client .account-card { transition: transform .18s ease, box-shadow .18s ease; }
+body.modern-client .account-card:hover { transform: translateY(-2px); box-shadow: 0 18px 36px rgba(22,42,82,.1); }
+body.modern-client .account-card.balance { background: linear-gradient(135deg, #173e9a, #2861df); }
+body.modern-client .account-card.data { background: linear-gradient(135deg, #087b78, #13a388); }
+body.modern-client .client-panel h2,
+body.modern-client .client-title h1 { letter-spacing: -.03em; }
+body.modern-client .usage-ring { filter: drop-shadow(0 8px 16px rgba(40,87,229,.15)); }
+body.modern-client .payment-rows article { border-bottom-color: var(--dash-line); }
+body.modern-client [id] { scroll-margin-top: 86px; }
+
+@media (max-width: 900px) {
+  body.reseller-console .ov-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body.reseller-console .ov-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body.reseller-console .ov-grid > .panel,
+  body.reseller-console .ov-grid > .panel:nth-child(3) { grid-column: span 1; }
+  body.reseller-console .ov-grid > .panel:nth-child(3) { grid-column: 1 / -1; }
+  body.admin-console .admin .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  body.modern-client .client-sidebar-backdrop:not([hidden]) { display: block; }
+  body.modern-client.sidebar-open { overflow: hidden; }
+}
+@media (max-width: 600px) {
+  body.console-modern .metric,
+  body.console-modern .panel,
+  body.console-modern .admin-head,
+  body.console-modern .card { border-radius: 16px; }
+  body.reseller-console .dash { margin-top: 18px; padding: 0 12px; }
+  body.reseller-console .ov-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  body.reseller-console .ov-grid > .panel,
+  body.reseller-console .ov-grid > .panel:nth-child(3) { grid-column: 1; }
+  body.reseller-console .ov-metrics { gap: 9px; }
+  body.reseller-console .ov-metrics .metric { padding: 14px; }
+  body.console-modern .ov-pie { grid-template-columns: 108px minmax(0, 1fr); gap: 10px; }
+  body.console-modern .ov-pie svg { width: 108px; height: 108px; }
+  body.admin-console .admin .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body.admin-console .admin-charts .card { padding: 14px; }
+  body.modern-client .client-content { padding-inline: 12px; }
+  body.modern-client .client-panel,
+  body.modern-client .account-card { padding: 16px; }
+}
+@media (max-width: 380px) {
+  body.reseller-console .ov-metrics { grid-template-columns: minmax(0, 1fr); }
+  body.console-modern .ov-pie { grid-template-columns: 1fr; }
+  body.console-modern .ov-pie svg { margin: auto; }
+  body.admin-console .admin .cards { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  body.console-modern *, body.modern-client * { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

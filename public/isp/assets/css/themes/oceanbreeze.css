@@ -1,0 +1,51 @@
+/* Theme: Oceanbreeze */
+:root {
+  --theme-primary: #06b6d4;
+  --theme-secondary: #0ea5e9;
+  --theme-bg: #061824;
+  --theme-card: #0b2538;
+  --theme-border: rgba(6, 182, 212, 0.4);
+  --theme-radius: 14px;
+  --theme-shadow: 0 8px 24px rgba(6, 182, 212, 0.2);
+}
+
+body.theme-oceanbreeze {
+  background: var(--theme-bg);
+  color: #f8fafc;
+}
+
+.theme-oceanbreeze .portal-header {
+  border-bottom: 1px solid var(--theme-border);
+  background: var(--theme-card);
+}
+
+.theme-oceanbreeze .package-card {
+  background: var(--theme-card);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius);
+  box-shadow: var(--theme-shadow);
+  transition: transform 0.2s, border-color 0.2s;
+}
+
+.theme-oceanbreeze .package-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--theme-primary);
+}
+
+.theme-oceanbreeze .btn-pay {
+  background: linear-gradient(135deg, var(--theme-primary), var(--theme-secondary));
+  color: #ffffff;
+  border-radius: var(--theme-radius);
+  border: none;
+  font-weight: 700;
+}
+
+.theme-oceanbreeze .btn-pay:hover {
+  opacity: 0.92;
+}
+
+.theme-oceanbreeze .badge-featured {
+  background: var(--theme-primary);
+  color: #ffffff;
+  font-weight: 700;
+}

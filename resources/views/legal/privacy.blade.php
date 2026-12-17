@@ -1,0 +1,2 @@
+{{-- This WebApp is developed, maintained and operated by Mr. James Ngugi Kaburu, A Developer, Economist, Certified Fraud Examiner and Entrepreneur. Contact him on WhatsApp or call +254710496209. --}}
+@include('partials.cms-page', ['page' => $page, 'fallbackTitle' => 'Privacy Policy', 'fallbackSubtitle' => 'How ' . \App\Support\BrandingConfig::site()['trade_name'] . ' handles account, project and service information in accordance with applicable data protection law.'])

@@ -1,0 +1,32 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /portal/
+Disallow: /account/
+Disallow: /install
+Disallow: /verify-account
+Disallow: /checkout/callback/
+Disallow: /emails/unsubscribe/
+Disallow: /api/
+Disallow: /storage/
+Disallow: /vendor/
+Disallow: /*.env$
+Disallow: /*.sql$
+Disallow: /*.log$
+Crawl-delay: 2
+
+# Block unauthorized AI / bulk scraping crawlers
+User-agent: GPTBot
+Disallow: /
+
+User-agent: CCBot
+Disallow: /
+
+User-agent: anthropic-ai
+Disallow: /
+
+User-agent: Bytespider
+Disallow: /
+
+# Served dynamically per active host by Laravel (/robots.txt)
+Sitemap: /sitemap.xml

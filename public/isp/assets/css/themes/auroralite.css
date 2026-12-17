@@ -1,0 +1,51 @@
+/* Theme: Auroralite */
+:root {
+  --theme-primary: #a855f7;
+  --theme-secondary: #ec4899;
+  --theme-bg: #110b24;
+  --theme-card: #201340;
+  --theme-border: rgba(168, 85, 247, 0.4);
+  --theme-radius: 20px;
+  --theme-shadow: 0 12px 30px rgba(168, 85, 247, 0.25);
+}
+
+body.theme-auroralite {
+  background: var(--theme-bg);
+  color: #f8fafc;
+}
+
+.theme-auroralite .portal-header {
+  border-bottom: 1px solid var(--theme-border);
+  background: var(--theme-card);
+}
+
+.theme-auroralite .package-card {
+  background: var(--theme-card);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius);
+  box-shadow: var(--theme-shadow);
+  transition: transform 0.2s, border-color 0.2s;
+}
+
+.theme-auroralite .package-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--theme-primary);
+}
+
+.theme-auroralite .btn-pay {
+  background: linear-gradient(135deg, var(--theme-primary), var(--theme-secondary));
+  color: #ffffff;
+  border-radius: var(--theme-radius);
+  border: none;
+  font-weight: 700;
+}
+
+.theme-auroralite .btn-pay:hover {
+  opacity: 0.92;
+}
+
+.theme-auroralite .badge-featured {
+  background: var(--theme-primary);
+  color: #ffffff;
+  font-weight: 700;
+}

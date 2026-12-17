@@ -1,0 +1,56 @@
+name: Off-host database backup
+
+# Keeps a copy of the nightly database dump outside the hosting account (docs/OPERATIONS.md §6). Every day shortly
+# after the dump window (04:07 UTC) it downloads the newest storage/app/backups/db-*.sql.gz that is not a workflow artifact yet
+# and uploads it as an artifact (14-day retention). The run fails when the host holds no dump or the newest one is
+# more than 23 hours old, so a scheduler that stopped taking backups is noticed the same day. Read-only on the host.
+
+on:
+  schedule:
+    - cron: '7 4 * * *'
+  workflow_dispatch:
+    inputs:
+      query:
+        description: 'Optional scheduler query, e.g. "backup=1" to write a database dump now before copying it'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: host-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: Copy the newest database dump off the host
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      FTP_HOST: ${{ vars.HOSTINGER_FTP_SERVER || vars.FTP_SERVER || secrets.HOSTINGER_FTP_SERVER || secrets.FTP_SERVER }}
+      FTP_USERNAME: ${{ vars.HOSTINGER_FTP_USERNAME || vars.FTP_USERNAME || secrets.HOSTINGER_FTP_USERNAME || secrets.FTP_USERNAME }}
+      FTP_PASSWORD: ${{ secrets.HOSTINGER_FTP_PASSWORD || secrets.FTP_PASSWORD }}
+      FTP_PORT: ${{ vars.HOSTINGER_FTP_PORT || vars.FTP_PORT || secrets.HOSTINGER_FTP_PORT || secrets.FTP_PORT || '21' }}
+      FTP_DIR: ${{ vars.HOSTINGER_FTP_DIR || secrets.HOSTINGER_FTP_DIR || vars.FTP_DIR || secrets.FTP_DIR || './public_html/' }}
+      SITE_URL: ${{ vars.SITE_URL || secrets.SITE_URL }}
+      BACKUP_DIR: host-backups
+      SCHEDULER_QUERY: ${{ inputs.query }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Check out the helper script
+        uses: actions/checkout@v4
+
+      - name: Fetch the newest dump from the host
+        run: python3 .github/deploy/host-tick.py backup
+
+      - name: Upload the database dump
+        if: env.BACKUP_ARTIFACT != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BACKUP_ARTIFACT }}
+          path: ${{ env.BACKUP_DIR }}
+          retention-days: 14
+          if-no-files-found: error

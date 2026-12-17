@@ -1,0 +1,150 @@
+# ==============================================================================
+# Remitova — Hardened public/.htaccess (Apache 2.2/2.4 & LiteSpeed)
+# ==============================================================================
+Options -Indexes -MultiViews -ExecCGI
+ServerSignature Off
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # ISP billing sub-application: serve its copied public assets directly and dispatch all other /isp/* paths to its isolated front controller.
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^isp/ - [L]
+    RewriteRule ^isp(?:/.*)?$ isp/index.php [QSA,L]
+
+    # Permanent redirects for standalone HTML pages retired during the Remitova rebrand.
+    RewriteRule ^index\.html$ / [R=301,L,NC]
+    RewriteRule ^cars\.html$ /services [R=301,L,NC]
+    RewriteRule ^import\.html$ /projects [R=301,L,NC]
+
+    # Retired automotive static assets remain archived in the repository but are not served publicly.
+    RewriteRule ^images/cars(?:/|$) - [G,L,NC]
+    RewriteRule ^images/logos/voitures-.*\.svg$ - [G,L,NC]
+    RewriteRule ^js/(?:marketplace|conversion-engine)\.js$ - [G,L,NC]
+    RewriteRule ^images/(?:hero-car\.png|hero-banner\.jpg|hero-slide-[23]\.jpg|dealership\.jpg)$ - [G,L,NC]
+    RewriteRule ^images/banners/banner-(?:car-deals|dealers|mechanics)\.jpg$ - [G,L,NC]
+    RewriteRule ^images/og/og-.*$ - [G,L,NC]
+    RewriteRule ^images/video-templates/(?:best-motor-marketplace|dealer-recruitment-studio|import-shipping-stage)\.jpg$ - [G,L,NC]
+
+    # Preserve browsing context group on checkout/callback routes across internal rewrites so 3DS bank popups keep window.opener
+    RewriteCond %{THE_REQUEST} "^[A-Z]+[[:space:]]+/checkout/(pay|callback)/" [NC]
+    RewriteRule ^ - [E=KAD_CHECKOUT_3DS:1]
+
+    # Set HTTPS env flag behind reverse proxies (Cloudflare / Hostinger LiteSpeed)
+    RewriteCond %{HTTPS} =on [OR]
+    RewriteCond %{HTTP:X-Forwarded-Proto} =https [NC]
+    RewriteRule ^ - [E=HTTPS:on]
+
+    # Uncomment on live HTTPS Hostinger domain to force HTTPS at Apache edge
+    # RewriteCond %{ENV:HTTPS} !on
+    # RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+    # Always prioritize Laravel PHP front controller on Apache/LiteSpeed
+    DirectoryIndex index.php index.html
+
+    # Block dangerous legacy HTTP methods
+    RewriteCond %{REQUEST_METHOD} ^(TRACE|TRACK|DEBUG) [NC]
+    RewriteRule .* - [F,L]
+
+    # Hard-block ALL .env files & variants, hidden dotfiles (except ACME SSL challenge)
+    RewriteRule (^|/)\.env($|\.|~|-) - [F,L,NC]
+    RewriteRule \.env(\.(bak|backup|old|orig|save|swp|dist|example|local|prod|production|dev|staging|test))?$ - [F,L,NC]
+    RewriteCond %{REQUEST_URI} !^/\.well-known/(acme-challenge/|security\.txt$)
+    RewriteRule (^|/)\.(?!well-known/(acme-challenge/|security\.txt$)) - [F,L]
+
+    # Hard-block executable scripts & double extensions (.php.jpg) inside uploaded media folders
+    RewriteRule ^(uploads|storage)/.*\.(ph(p[3-8]?|tml|ar)|pht|cgi|pl|py|jsp|asp|aspx|sh|bash|exe|dll|bat|cmd|vbs|ini|htaccess|htpasswd)$ - [F,L,NC]
+    RewriteRule ^(uploads|storage)/.*\.ph(p[3-8]?|tml|ar)\. - [F,L,NC]
+
+    # Block private storage paths even if reached directly
+    RewriteRule ^storage/(app|framework|logs|installed\.lock)(/|$) - [F,L,NC]
+
+    # Block backups, SQL dumps, logs, certificates, private keys, shell scripts & config dumps
+    RewriteRule ^(composer\.(json|lock)|package(-lock)?\.json|phpunit\.xml|artisan|php\.ini|\.user\.ini|web\.config|wp-config\.php)$ - [F,L,NC]
+    RewriteRule \.(bak|backup|old|orig|save|sql|sqlite|sqlite3|db|log|swp|swo|tmp|dist|env|sh|bash|ini|conf|pem|key|crt|p12|pfx|zip|tar|gz|tgz|rar|7z)$ - [F,L,NC]
+
+    # Block obvious vulnerability scanners at web server edge
+    RewriteCond %{HTTP_USER_AGENT} (sqlmap|nikto|nmap|masscan|acunetix|havij|zgrab|dirbuster|gobuster|ffuf|nessus|openvas|wpscan|nuclei) [NC]
+    RewriteRule .* - [F,L]
+
+    # Block classic query-string injection, traversal & .env probe patterns
+    RewriteCond %{QUERY_STRING} (\.\./|\.\.%2f|%2e%2e|<script|%3cscript|union(\s|%20)+(all(\s|%20)+)?select|base64_decode|php://|data://|expect://|/etc/passwd|/proc/self|\.env\b) [NC]
+    RewriteRule .* - [F,L]
+
+    # Handle Authorization Header
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+    # Handle X-XSRF-Token Header
+    RewriteCond %{HTTP:x-xsrf-token} .
+    RewriteRule .* - [E=HTTP_X_XSRF_TOKEN:%{HTTP:X-XSRF-Token}]
+
+    # Redirect Trailing Slashes If Not A Folder
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_URI} (.+)/$
+    RewriteRule ^ %1 [L,R=301]
+
+    # Route multi-tenant dynamic SEO, LLM crawler, security.txt & PWA files through Laravel with ZERO cross-domain redirect
+    RewriteRule ^(manifest\.json|robots\.txt|llms\.txt|sitemap\.xml|sitemap-[a-z0-9-]+\.xml|\.well-known/security\.txt)$ index.php [L,NC]
+
+    # Send Requests To Front Controller (index.php) — also serves /storage/{path} fallback if symlink missing
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteRule ^ index.php [L]
+</IfModule>
+
+# Defense-in-depth denial (even if mod_rewrite is disabled; Apache 2.4 + 2.2 syntax)
+<FilesMatch "(^\.(env|git|ht|user\.ini)|\.env(\.|$)|^(composer\.(json|lock)|php\.ini|web\.config|wp-config\.php|artisan)$|\.(bak|backup|old|orig|save|sql|sqlite3?|db|log|swp|swo|dist|sh|bash|ini|conf|pem|key|crt|p12|pfx|zip|tar|gz|tgz|rar|7z)$)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<IfModule mod_brotli.c>
+    AddOutputFilterByType BROTLI_COMPRESS text/html text/plain text/xml text/css text/javascript application/javascript application/json image/svg+xml application/xml
+</IfModule>
+
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/plain text/xml text/css text/javascript application/javascript application/json image/svg+xml application/xml
+</IfModule>
+
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType image/avif "access plus 1 year"
+    ExpiresByType image/webp "access plus 1 year"
+    ExpiresByType image/jpeg "access plus 1 year"
+    ExpiresByType image/png "access plus 1 year"
+    ExpiresByType image/svg+xml "access plus 1 year"
+    ExpiresByType text/css "access plus 1 month"
+    ExpiresByType application/javascript "access plus 1 month"
+    ExpiresByType application/manifest+json "access plus 1 week"
+</IfModule>
+
+<IfModule mod_headers.c>
+    <FilesMatch "\.(avif|webp|jpg|jpeg|png|gif|svg|woff2)$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+        Header set Content-Disposition "inline"
+    </FilesMatch>
+    <FilesMatch "\.(css|js)$">
+        Header set Cache-Control "public, max-age=2592000"
+    </FilesMatch>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Cross-Origin-Opener-Policy "same-origin-allow-popups"
+    Header always set Cross-Origin-Opener-Policy "unsafe-none" env=KAD_CHECKOUT_3DS
+    Header always set Cross-Origin-Opener-Policy "unsafe-none" env=REDIRECT_KAD_CHECKOUT_3DS
+    Header always set Cross-Origin-Opener-Policy "unsafe-none" env=REDIRECT_REDIRECT_KAD_CHECKOUT_3DS
+    Header always set X-Permitted-Cross-Domain-Policies "none"
+    Header always set Permissions-Policy "geolocation=(self), camera=(self), microphone=(self)"
+    Header always set Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=*, otp-credentials=*" env=KAD_CHECKOUT_3DS
+    Header always set Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=*, otp-credentials=*" env=REDIRECT_KAD_CHECKOUT_3DS
+    Header always set Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=*, otp-credentials=*" env=REDIRECT_REDIRECT_KAD_CHECKOUT_3DS
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" env=HTTPS
+    Header always unset X-Powered-By
+    Header always unset Server
+</IfModule>

@@ -1,0 +1,47 @@
+<svg width="2400" height="130" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 130" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="kenyaBlack" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#222222"/>
+      <stop offset="50%" stop-color="#000000"/>
+      <stop offset="100%" stop-color="#111111"/>
+    </linearGradient>
+    <linearGradient id="kenyaRed" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#dc2626"/>
+      <stop offset="50%" stop-color="#b91c1c"/>
+      <stop offset="100%" stop-color="#991b1b"/>
+    </linearGradient>
+    <linearGradient id="kenyaGreen" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#16a34a"/>
+      <stop offset="50%" stop-color="#15803d"/>
+      <stop offset="100%" stop-color="#14532d"/>
+    </linearGradient>
+    <linearGradient id="flagShine" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.15"/>
+      <stop offset="25%" stop-color="#000000" stop-opacity="0.2"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.15"/>
+      <stop offset="75%" stop-color="#000000" stop-opacity="0.2"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0.15"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Ambient shadow underneath ribbon -->
+  <path d="M 0,55 C 200,33 400,33 600,55 C 800,77 1000,77 1200,55 C 1400,33 1600,33 1800,55 C 2000,77 2200,77 2400,55 L 2400,104 C 2200,126 2000,126 1800,104 C 1600,82 1400,82 1200,104 C 1000,126 800,126 600,104 C 400,82 200,82 0,104 Z" fill="#000000" opacity="0.4" />
+
+  <!-- 1. Top Stripe: Black (People of Kenya) -->
+  <path d="M 0,50 C 200,28 400,28 600,50 C 800,72 1000,72 1200,50 C 1400,28 1600,28 1800,50 C 2000,72 2200,72 2400,50 L 2400,64 C 2200,86 2000,86 1800,64 C 1600,42 1400,42 1200,64 C 1000,86 800,86 600,64 C 400,42 200,42 0,64 Z" fill="url(#kenyaBlack)" />
+
+  <!-- 2. Fimbriation: Pure White (Peace and Unity) -->
+  <path d="M 0,64 C 200,42 400,42 600,64 C 800,86 1000,86 1200,64 C 1400,42 1600,42 1800,64 C 2000,86 2200,86 2400,64 L 2400,68 C 2200,90 2000,90 1800,68 C 1600,46 1400,46 1200,68 C 1000,90 800,90 600,68 C 400,46 200,46 0,68 Z" fill="#ffffff" />
+
+  <!-- 3. Center Stripe: Kenya Red (Blood shed for Freedom) -->
+  <path d="M 0,68 C 200,46 400,46 600,68 C 800,90 1000,90 1200,68 C 1400,46 1600,46 1800,68 C 2000,90 2200,90 2400,68 L 2400,82 C 2200,104 2000,104 1800,82 C 1600,60 1400,60 1200,82 C 1000,104 800,104 600,82 C 400,60 200,60 0,82 Z" fill="url(#kenyaRed)" />
+
+  <!-- 4. Fimbriation: Pure White (Peace and Unity) -->
+  <path d="M 0,82 C 200,60 400,60 600,82 C 800,104 1000,104 1200,82 C 1400,60 1600,60 1800,82 C 2000,104 2200,104 2400,82 L 2400,86 C 2200,108 2000,108 1800,86 C 1600,64 1400,64 1200,86 C 1000,108 800,108 600,86 C 400,64 200,64 0,86 Z" fill="#ffffff" />
+
+  <!-- 5. Bottom Stripe: Kenya Green (Natural Wealth & Landscape) -->
+  <path d="M 0,86 C 200,64 400,64 600,86 C 800,108 1000,108 1200,86 C 1400,64 1600,64 1800,86 C 2000,108 2200,108 2400,86 L 2400,100 C 2200,122 2000,122 1800,100 C 1600,78 1400,78 1200,100 C 1000,122 800,122 600,100 C 400,78 200,78 0,100 Z" fill="url(#kenyaGreen)" />
+
+  <!-- Silk Wave Sheen Overlay for 3D Fabric undulation -->
+  <path d="M 0,50 C 200,28 400,28 600,50 C 800,72 1000,72 1200,50 C 1400,28 1600,28 1800,50 C 2000,72 2200,72 2400,50 L 2400,100 C 2200,122 2000,122 1800,100 C 1600,78 1400,78 1200,100 C 1000,122 800,122 600,100 C 400,78 200,78 0,100 Z" fill="url(#flagShine)" />
+</svg>

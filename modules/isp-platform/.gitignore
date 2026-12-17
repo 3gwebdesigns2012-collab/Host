@@ -1,0 +1,32 @@
+/vendor/*
+!/vendor/radius/
+!/vendor/radius/**
+!/vendor/routeros/
+!/vendor/routeros/**
+/node_modules/
+.env
+.env.*
+!.env.example
+/storage/*.key
+/storage/logs/*
+!/storage/logs/.gitkeep
+/bootstrap/cache/*.php
+/public/build/
+/public/hot
+/.phpunit.cache/
+/public_html/storage/
+*.log
+__pycache__/
+# Retired, unrouted custom-PHP prototype; keep the nested platform Laravel-only.
+/app/config/
+/app/controllers/
+/app/helpers/
+/app/middleware/
+/app/models/
+/app/views/
+# Generated generic placeholder matrix is not a verified product catalog.
+/docs/feature-matrix.csv
+/docs/FEATURE-MATRIX.md
+/docs/EXTENDED-FEATURES.md
+/docs/feature-matrix.csv
+/docs/feature-matrix.json

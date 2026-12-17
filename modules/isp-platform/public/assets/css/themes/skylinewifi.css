@@ -1,0 +1,51 @@
+/* Theme: Skylinewifi */
+:root {
+  --theme-primary: #2563eb;
+  --theme-secondary: #60a5fa;
+  --theme-bg: #0a1128;
+  --theme-card: #121e42;
+  --theme-border: rgba(37, 99, 235, 0.4);
+  --theme-radius: 10px;
+  --theme-shadow: 0 6px 20px rgba(37, 99, 235, 0.2);
+}
+
+body.theme-skylinewifi {
+  background: var(--theme-bg);
+  color: #f8fafc;
+}
+
+.theme-skylinewifi .portal-header {
+  border-bottom: 1px solid var(--theme-border);
+  background: var(--theme-card);
+}
+
+.theme-skylinewifi .package-card {
+  background: var(--theme-card);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius);
+  box-shadow: var(--theme-shadow);
+  transition: transform 0.2s, border-color 0.2s;
+}
+
+.theme-skylinewifi .package-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--theme-primary);
+}
+
+.theme-skylinewifi .btn-pay {
+  background: linear-gradient(135deg, var(--theme-primary), var(--theme-secondary));
+  color: #ffffff;
+  border-radius: var(--theme-radius);
+  border: none;
+  font-weight: 700;
+}
+
+.theme-skylinewifi .btn-pay:hover {
+  opacity: 0.92;
+}
+
+.theme-skylinewifi .badge-featured {
+  background: var(--theme-primary);
+  color: #ffffff;
+  font-weight: 700;
+}

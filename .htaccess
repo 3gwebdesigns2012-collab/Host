@@ -1,0 +1,98 @@
+# ==============================================================================
+# Remitova — Hardened Root .htaccess (Apache 2.2/2.4 & LiteSpeed/Hostinger)
+# Protects .env, credentials, backups, Git metadata, and Laravel internal folders
+# while cleanly serving public digital-service assets and customer uploads.
+# ==============================================================================
+Options -Indexes -MultiViews -ExecCGI
+ServerSignature Off
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Permanent redirects for standalone HTML pages retired during the Remitova rebrand.
+    RewriteRule ^index\.html$ / [R=301,L,NC]
+    RewriteRule ^cars\.html$ /services [R=301,L,NC]
+    RewriteRule ^import\.html$ /projects [R=301,L,NC]
+
+    # Retired automotive static assets remain archived in the repository but are not served publicly.
+    RewriteRule ^images/cars(?:/|$) - [G,L,NC]
+    RewriteRule ^images/logos/voitures-.*\.svg$ - [G,L,NC]
+    RewriteRule ^js/(?:marketplace|conversion-engine)\.js$ - [G,L,NC]
+    RewriteRule ^images/(?:hero-car\.png|hero-banner\.jpg|hero-slide-[23]\.jpg|dealership\.jpg)$ - [G,L,NC]
+    RewriteRule ^images/banners/banner-(?:car-deals|dealers|mechanics)\.jpg$ - [G,L,NC]
+    RewriteRule ^images/og/og-.*$ - [G,L,NC]
+    RewriteRule ^images/video-templates/(?:best-motor-marketplace|dealer-recruitment-studio|import-shipping-stage)\.jpg$ - [G,L,NC]
+
+    # Preserve browsing context group on checkout/callback routes across internal rewrites so 3DS bank popups keep window.opener
+    RewriteCond %{THE_REQUEST} "^[A-Z]+[[:space:]]+/checkout/(pay|callback)/" [NC]
+    RewriteRule ^ - [E=KAD_CHECKOUT_3DS:1]
+
+    # Block dangerous legacy HTTP methods (XST / server diagnostics)
+    RewriteCond %{REQUEST_METHOD} ^(TRACE|TRACK|DEBUG) [NC]
+    RewriteRule .* - [F,L]
+
+    # Immediately deny ALL .env files & variants anywhere in the path (case-insensitive)
+    RewriteRule (^|/)\.env($|\.|~|-) - [F,L,NC]
+    RewriteRule \.env(\.(bak|backup|old|orig|save|swp|dist|example|local|prod|production|dev|staging|test))?$ - [F,L,NC]
+
+    # Deny all hidden dotfiles/folders EXCEPT Let's Encrypt ACME HTTP-01 SSL challenge & RFC 9116 security.txt
+    RewriteCond %{REQUEST_URI} !^/\.well-known/(acme-challenge/|security\.txt$)
+    RewriteRule (^|/)\.(?!well-known/(acme-challenge/|security\.txt$)) - [F,L]
+
+    # Deny ALL Laravel private/internal directories (keep public /storage/<media> routable!)
+    RewriteRule ^(app|bootstrap|config|database|docs|lang|node_modules|resources|routes|tests|vendor)(/|$) - [F,L,NC]
+    RewriteRule ^storage/?$ - [F,L,NC]
+    RewriteRule ^storage/(app|framework|logs|installed\.lock)(/|$) - [F,L,NC]
+
+    # Never allow executable scripts or double extensions (.php.jpg) inside /storage or /uploads
+    RewriteRule ^(public/)?(storage|uploads)/.*\.(ph(p[3-8]?|tml|ar)|pht|cgi|pl|py|jsp|asp|aspx|sh|bash|exe|dll|bat|cmd|vbs|ini|htaccess|htpasswd)$ - [F,L,NC]
+    RewriteRule ^(public/)?(storage|uploads)/.*\.ph(p[3-8]?|tml|ar)\. - [F,L,NC]
+
+    # Protect root config, dependency, deploy, database, backup, archive, cert, key, and log files
+    RewriteRule ^(composer\.(json|lock)|package(-lock)?\.json|yarn\.lock|pnpm-lock\.yaml|phpunit\.xml(\.dist)?|artisan|server\.php|deploy-.*\.sh|Dockerfile|docker-compose\.ya?ml|Makefile|Vagrantfile|web\.config|php\.ini|\.user\.ini|wp-config\.php)$ - [F,L,NC]
+    RewriteRule \.(md|ya?ml|bak|backup|old|orig|save|sql|sqlite|sqlite3|db|zip|tar|gz|tgz|rar|7z|log|ini|conf|cfg|swp|swo|tmp|dist|sh|bash|pem|key|crt|p12|pfx|lock)$ - [F,L,NC]
+
+    # Block known automated vulnerability scanners
+    RewriteCond %{HTTP_USER_AGENT} (sqlmap|nikto|nmap|masscan|acunetix|havij|zgrab|dirbuster|gobuster|ffuf|nessus|openvas|wpscan|nuclei) [NC]
+    RewriteRule .* - [F,L]
+
+    # Block classic URL query-string injection, LFI, and .env probe attempts at Apache edge
+    RewriteCond %{QUERY_STRING} (\.\./|\.\.%2f|%2e%2e|<script|%3cscript|union(\s|%20)+(all(\s|%20)+)?select|base64_decode|php://|data://|expect://|/etc/passwd|/proc/self|\.env\b|globals\[|_request\[) [NC]
+    RewriteRule .* - [F,L]
+
+    # Allow standalone server diagnostic script (self-locks with HTTP 403 once installed unless DETECT_TOKEN matches)
+    RewriteRule ^detect\.php$ public/detect.php [L]
+
+    # Route all remaining requests cleanly into public/ when Hostinger docroot is the project root
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteRule ^(.*)$ public/$1 [L]
+</IfModule>
+
+# Defense-in-depth file denial (works even if mod_rewrite is disabled; Apache 2.4 + 2.2 syntax)
+<FilesMatch "(^\.(env|git|ht|user\.ini|editorconfig|dockerignore)|\.env(\.|$)|^composer\.(json|lock)$|^package(-lock)?\.json$|^phpunit\.xml(\.dist)?$|^artisan$|^php\.ini$|^web\.config$|\.(bak|backup|old|orig|save|sql|sqlite3?|db|zip|tar|gz|tgz|rar|7z|log|ini|conf|swp|swo|sh|bash|pem|key|crt|p12|pfx|lock|ya?ml)$)">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Cross-Origin-Opener-Policy "same-origin-allow-popups"
+    Header always set Cross-Origin-Opener-Policy "unsafe-none" env=KAD_CHECKOUT_3DS
+    Header always set Cross-Origin-Opener-Policy "unsafe-none" env=REDIRECT_KAD_CHECKOUT_3DS
+    Header always set Cross-Origin-Opener-Policy "unsafe-none" env=REDIRECT_REDIRECT_KAD_CHECKOUT_3DS
+    Header always set X-Permitted-Cross-Domain-Policies "none"
+    Header always set Permissions-Policy "geolocation=(self), camera=(self), microphone=(self)"
+    Header always set Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=*, otp-credentials=*" env=KAD_CHECKOUT_3DS
+    Header always set Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=*, otp-credentials=*" env=REDIRECT_KAD_CHECKOUT_3DS
+    Header always set Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=*, otp-credentials=*" env=REDIRECT_REDIRECT_KAD_CHECKOUT_3DS
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" env=HTTPS
+    Header always unset X-Powered-By
+    Header always unset Server
+</IfModule>

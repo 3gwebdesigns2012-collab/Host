@@ -1,0 +1,51 @@
+/* Theme: Terrafiber */
+:root {
+  --theme-primary: #ea580c;
+  --theme-secondary: #c2410c;
+  --theme-bg: #1c110a;
+  --theme-card: #301d12;
+  --theme-border: rgba(234, 88, 12, 0.4);
+  --theme-radius: 12px;
+  --theme-shadow: 0 8px 20px rgba(234, 88, 12, 0.2);
+}
+
+body.theme-terrafiber {
+  background: var(--theme-bg);
+  color: #f8fafc;
+}
+
+.theme-terrafiber .portal-header {
+  border-bottom: 1px solid var(--theme-border);
+  background: var(--theme-card);
+}
+
+.theme-terrafiber .package-card {
+  background: var(--theme-card);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius);
+  box-shadow: var(--theme-shadow);
+  transition: transform 0.2s, border-color 0.2s;
+}
+
+.theme-terrafiber .package-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--theme-primary);
+}
+
+.theme-terrafiber .btn-pay {
+  background: linear-gradient(135deg, var(--theme-primary), var(--theme-secondary));
+  color: #ffffff;
+  border-radius: var(--theme-radius);
+  border: none;
+  font-weight: 700;
+}
+
+.theme-terrafiber .btn-pay:hover {
+  opacity: 0.92;
+}
+
+.theme-terrafiber .badge-featured {
+  background: var(--theme-primary);
+  color: #ffffff;
+  font-weight: 700;
+}

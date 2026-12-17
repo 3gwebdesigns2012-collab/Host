@@ -1,0 +1,43 @@
+Options -Indexes
+DirectoryIndex index.php
+
+# Keep application metadata, databases, archives, logs and dotfiles private.
+<FilesMatch "(^\.|\.env|\.log$|composer\.(json|lock)$|artisan$|phpunit\.xml$|\.sqlite$|\.sql$|\.zip$|\.part$)">
+  Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # Preserve API bearer and CSRF headers for PHP/Laravel on shared Apache hosting.
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+  RewriteCond %{HTTP:X-XSRF-TOKEN} .
+  RewriteRule .* - [E=HTTP_X_XSRF_TOKEN:%{HTTP:X-XSRF-TOKEN}]
+
+  # Never expose application source when the full project is colocated with this web root.
+  # Public uploads are intentionally allowed, but arbitrary uploaded PHP is blocked below.
+  RewriteRule ^(?:app|bootstrap|config|database|docs|resources|routes|tests|vendor|webhooks|cron|installer|logs|public|\.git)(?:/|$) - [F,L,NC]
+
+  # Allow /storage only when it is Laravel's public-storage symlink. A real storage directory
+  # (which may contain sessions, cache, or logs) must remain private.
+  RewriteCond %{DOCUMENT_ROOT}/storage !-l
+  RewriteRule ^storage(?:/|$) - [F,L,NC]
+
+  # These are the only PHP entrypoints; uploads cannot execute scripts.
+  RewriteRule ^(?!index\.php$|detect\.php$|deploy-once\.php$).+\.(?:php[0-9]*|phtml|phar)$ - [F,L,NC]
+  RewriteRule ^detect\.php$ - [L]
+  RewriteRule ^deploy-once\.php$ - [L]
+
+  # Serve real assets, public uploads and the storage symlink directly; route app requests to Laravel.
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+  RewriteRule ^ index.php [L,QSA]
+</IfModule>
+
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>
