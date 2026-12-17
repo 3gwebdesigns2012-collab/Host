@@ -63,7 +63,21 @@ class TempSectionRenderDiagnosticTest extends TestCase
                 }
                 $firstRawIf = strpos($src, '@if(');
                 $transition = $firstRawIf === false ? 'none' : json_encode(substr($src, max(0, $firstRawIf - 130), 240));
-                $compiled = 'MATCH='.$bn.' env'.substr_count($src, '$__env').' phpif'.substr_count($src, '<?php if($section')
+                $bp = strpos($src, '<?php($contactBrand');
+                if ($bp === false) { $bp = strpos($src, '@php($contactBrand'); $tag = 'RAW'; } else { $tag = 'RESTORED'; }
+                $around = $bp === false ? 'NO-BLOCK-ANCHOR' : $tag.' '.json_encode(substr($src, max(0, $bp - 150), 400));
+                $cpath = app('blade.compiler')->getCompiledPath($viewPath);
+                $cpmeta = basename($cpath).(file_exists($cpath) ? ':exists' : ':MISSING')
+                    .':mtime'.(@filemtime($cpath) ?: 0).':srcmtime'.(@filemtime($viewPath) ?: 0);
+                $tail = json_encode(substr($src, -160));
+                $residue = 'rawblock'.substr_count($src, 'raw_block').' atsignphp'.substr_count($src, '@php(')
+                    .' atsignendif'.substr_count($src, '@endif').' endifphp'.substr_count($src, 'endif');
+                $pageRaw = 'pageElse'.substr_count($content, '@elseif($section')
+                    .' pagePhpOpen'.substr_count($content, '<?php(')
+                    .' pageHost'.substr_count($content, "\$section==='hosting'")
+                    .' pageRawBlock'.substr_count($content, '@__raw_block');
+                $compiled = 'MATCH='.$bn.' '.$cpmeta.' '.$residue.' '.$pageRaw.' around='.$around.' tail='.$tail
+                    .' env'.substr_count($src, '$__env').' phpif'.substr_count($src, '<?php if($section')
                     .' atif'.substr_count($src, '@if(').' elseifphp'.substr_count($src, 'elseif($section')
                     .' rawelseif'.substr_count($src, '@elseif($section')
                     .' nphp='.substr_count($src, '<?php').' nphpend='.substr_count($src, '?>')
