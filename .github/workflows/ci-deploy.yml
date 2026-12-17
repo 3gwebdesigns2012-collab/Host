@@ -156,8 +156,22 @@ jobs:
               except Exception as e:
                   print('::error::junit parse error: ' + str(e))
           if failures:
-              body = ' || '.join(failures)
-              print('::error::PHPUNIT ' + str(len(failures)) + ' FAILURE(S) => ' + body[:60000])
+              print('::error::PHPUNIT ' + str(len(failures)) + ' FAILURE(S) => ' + (' || '.join(failures))[:3900])
+              chunks, cur, size = [], [], 0
+              for f in failures:
+                  if size + len(f) + 3 > 3900 and cur:
+                      chunks.append(cur); cur, size = [], 0
+                  cur.append(f); size += len(f) + 3
+              if cur:
+                  chunks.append(cur)
+              for i, ch in enumerate(chunks, 1):
+                  print('::error::PHPUNIT PART ' + str(i) + '/' + str(len(chunks)) + ' => ' + ' || '.join(ch))
+              summary_path = os.environ.get('GITHUB_STEP_SUMMARY', '')
+              if summary_path:
+                  with open(summary_path, 'a') as fh:
+                      fh.write('## PHPUNIT ' + str(len(failures)) + " FAILURE(S)\n\n")
+                      for f in failures:
+                          fh.write('- ' + f.replace('\n', ' ')[:1500] + '\n')
           elif os.path.exists('/tmp/phpunit.log'):
               tail = open('/tmp/phpunit.log', errors='replace').read()[-3500:].replace('\r', '').replace('\n', ' | ')
               print('::error::PHPUNIT TAIL => ' + tail[:1800])
