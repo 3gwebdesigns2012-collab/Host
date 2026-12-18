@@ -7,12 +7,12 @@ namespace Tests\Feature;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
-/** TEMPORARY CI probe v7 — deleted before merge. */
+/** TEMPORARY CI probe v8 — deleted before merge. */
 class TmpCiProbeTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_probe_literal_positions(): void
+    public function test_probe_compile_boundary(): void
     {
         $cf = '';
         foreach (glob(storage_path('framework/views/*.php')) ?: [] as $f) {
@@ -22,35 +22,30 @@ class TmpCiProbeTest extends TestCase
             }
         }
         $src = (string) file_get_contents($cf);
-        $samples = [];
-        $offset = 0;
-        for ($i = 0; $i < 4; $i++) {
-            $pos = strpos($src, '@elseif', $offset);
-            if ($pos === false) { break; }
-            $samples[] = '#'.$i.'@'.$pos.':'.preg_replace('/\s+/', ' ', substr($src, max(0, $pos - 70), 150));
-            $offset = $pos + 7;
-        }
-        $domPhp = strpos($src, "if(\$section==='domains')");
-        $domCtx = $domPhp === false ? 'php-domains-if-NOT-found' : preg_replace('/\s+/', ' ', substr($src, max(0, $domPhp - 70), 170));
-        $this->fail('LIT '.implode(' || ', $samples).' || DOM '.$domCtx);
-    }
 
-    public function test_probe_orders_literals(): void
-    {
-        $client = \App\Models\User::query()->where('email', 'probe-client2@example.test')->first();
-        if (! $client) {
-            $client = \App\Models\User::query()->create([
-                'tenant_id' => 1, 'name' => 'Probe Client', 'email' => 'probe-client2@example.test',
-                'password' => bcrypt('secret'), 'role' => 'user',
-            ]);
-        }
-        $resp = $this->actingAs($client)->get('/portal/orders');
-        $body = (string) $resp->getContent();
-        $lit = substr_count($body, '@elseif');
-        $litEnd = substr_count($body, '@endif');
-        $first = '';
-        $p = strpos($body, '@elseif');
-        if ($p !== false) { $first = preg_replace('/\s+/', ' ', substr($body, max(0, $p - 60), 140)); }
-        $this->fail('ORDLIT elseif='.$lit.' endif='.$litEnd.' first='.$first);
+        $all = static function (string $hay, string $needle): array {
+            $out = [];
+            $o = 0;
+            while (($p = strpos($hay, $needle, $o)) !== false) {
+                $out[] = $p;
+                $o = $p + 1;
+            }
+            return $out;
+        };
+
+        $phpChain = $all($src, "<?php if(\$section===");
+        $litChain = $all($src, "@elseif(\$section===");
+        $phpTab = $all($src, "<?php if(\$ispTabNow");
+        $litTab = $all($src, '@if($ispTabNow');
+        $phpClass = strpos($src, '<?php $attributes');
+        $litClass = strpos($src, '@class(');
+        $phpVerified = strpos($src, "<?php if(!auth()->user()->email_verified_at)");
+        $ctx = '';
+        $boundary = $litTab[0] ?? ($litChain[0] ?? 0);
+        $ctx = preg_replace('/\s+/', ' ', substr($src, max(0, $boundary - 220), 460));
+        $this->fail('phpChain='.json_encode($phpChain).' litChain='.json_encode($litChain)
+            .' phpTab='.json_encode($phpTab).' litTab='.json_encode($litTab)
+            .' phpClass='.var_export($phpClass, true).' litClass='.var_export($litClass, true)
+            .' phpVerif='.var_export($phpVerified, true).' || BND '.$ctx);
     }
 }
