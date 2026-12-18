@@ -15,8 +15,11 @@
     $adminBrand = \App\Support\BrandingConfig::site();
     $adminOnlineCount = app(\App\Services\PortalAnalyticsService::class)->onlineUsersCount(5);
 
-    // 9 Logical Collapsible Categories — First 4 START OPEN even on PC; remaining 5 start collapsed unless active.
-    $adminNav = [
+    // Admin portal tabs only — sourced from the shared AdminPortalMenu so the
+    // admin drawer never renders external/public site pages.
+    $adminNav = \App\Support\AdminPortalMenu::groups($adminUser);
+    /*
+    $legacyAdminNav = [
         'Remitova operations' => [
             ['remitova.admin', 'remitova.admin', '📊 Operations overview'],
             ['admin.remitova.operations', 'admin.remitova.operations*', '🧾 Orders, billing & support'],
@@ -65,6 +68,7 @@
             ['admin.tenants.index', 'admin.tenants.index', '🌍 Regional tenants'],
         ],
     ];
+    */
 
     $isSupportStaff = (bool) ($adminUser && $adminUser->isSupportStaff());
     $isGlobalSuperAdmin = (bool) ($adminUser && $adminUser->isGlobalSuperAdmin());

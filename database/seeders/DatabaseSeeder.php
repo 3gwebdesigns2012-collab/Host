@@ -20,6 +20,7 @@ class DatabaseSeeder extends Seeder
             NavigationMenuSeeder::class,
             AdminSettingsSeeder::class,
             UserTypesSeeder::class,
+            RbacSeeder::class,
             AdminUserCreationSettingsSeeder::class,
             EmailTemplatesSeeder::class,
             SmsTemplatesSeeder::class,
