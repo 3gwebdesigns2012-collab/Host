@@ -59,7 +59,7 @@ class RemitovaHostingWorkspaceTest extends TestCase
         $this->actingAs($client)
             ->get(route('remitova.portal.hosting', ['tab' => 'billing']))
             ->assertOk()
-            ->assertSee('Hosting renewals & billing');
+            ->assertSee('Hosting renewals & billing', false);
 
         $this->actingAs($client)
             ->get(route('remitova.portal.hosting', ['tab' => 'support']))
