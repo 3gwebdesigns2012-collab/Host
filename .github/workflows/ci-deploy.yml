@@ -218,7 +218,18 @@ jobs:
           git archive HEAD | tar -x -C "$STAGE"
           cp -a vendor "$STAGE/vendor"
           mkdir -p "$STAGE/modules/isp-platform"
+          # The repo tracks 2 hand-vendored ISP helpers under vendor/; a plain
+          # cp -a would nest the Composer tree as vendor/vendor. Preserve the
+          # tracked files, replace the dir with Composer output, then re-layer.
+          if [ -d "$STAGE/modules/isp-platform/vendor" ]; then
+            mkdir -p /tmp/isp_tracked
+            cp -a "$STAGE/modules/isp-platform/vendor" /tmp/isp_tracked/vendor
+            rm -rf "$STAGE/modules/isp-platform/vendor"
+          fi
           cp -a modules/isp-platform/vendor "$STAGE/modules/isp-platform/vendor"
+          if [ -d /tmp/isp_tracked/vendor ]; then
+            cp -rn /tmp/isp_tracked/vendor/. "$STAGE/modules/isp-platform/vendor/" || true
+          fi
           # Main-app storage skeleton is not tracked (server-owned); a fresh
           # public_html extract still needs the writable Laravel directories.
           for d in storage/app/public storage/app/private storage/framework/cache/data storage/framework/sessions storage/framework/testing storage/framework/views storage/logs public/uploads; do
@@ -344,8 +355,17 @@ jobs:
           mkdir -p "${STAGE_DIR}"
           git archive HEAD | tar -x -C "${STAGE_DIR}"
           # The ISP Laravel app has its own Composer autoloader. Stage only its production dependencies; root vendor remains preserved on the host.
+          # The repo tracks 2 hand-vendored ISP helpers under vendor/; avoid a nested vendor/vendor.
           mkdir -p "${STAGE_DIR}/modules/isp-platform"
+          if [ -d "${STAGE_DIR}/modules/isp-platform/vendor" ]; then
+            mkdir -p /tmp/isp_tracked_ftp
+            cp -a "${STAGE_DIR}/modules/isp-platform/vendor" /tmp/isp_tracked_ftp/vendor
+            rm -rf "${STAGE_DIR}/modules/isp-platform/vendor"
+          fi
           cp -a modules/isp-platform/vendor "${STAGE_DIR}/modules/isp-platform/vendor"
+          if [ -d /tmp/isp_tracked_ftp/vendor ]; then
+            cp -rn /tmp/isp_tracked_ftp/vendor/. "${STAGE_DIR}/modules/isp-platform/vendor/" || true
+          fi
           rm -rf "${STAGE_DIR}/.github" "${STAGE_DIR}/tests"
           rm -f "${STAGE_DIR}/.env" "${STAGE_DIR}/.env.local" "${STAGE_DIR}/.env.production" \
                 "${STAGE_DIR}/.gitignore" "${STAGE_DIR}/.gitattributes" "${STAGE_DIR}/.editorconfig" \
