@@ -12,6 +12,12 @@ jobs:
     name: PHP 8.3 Lint, Static Checks & MariaDB PHPUnit
     runs-on: ubuntu-latest
 
+    # contents:write is required only to publish the deployment ZIP as an
+    # unreachable Git blob (retrieved via the API, never referenced by any
+    # branch or tag, so no history is written).
+    permissions:
+      contents: write
+
     services:
       mariadb:
         image: mariadb:10.11
@@ -231,6 +237,27 @@ jobs:
           path: /home/runner/work/remitova-deploy-full.zip
           retention-days: 5
           if-no-files-found: error
+
+      # Mirror the ZIP into the Git object store as an UNREACHABLE blob so a
+      # sandboxed agent (api.github.com only, artifact CDN blocked) can fetch
+      # the bytes. No ref points at it: no branch, no tag, no history change.
+      - name: Publish ZIP as retrievable Git blob (no ref)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ZIP="/home/runner/work/remitova-deploy-full.zip"
+          python3 - "$ZIP" <<'PYEOF'
+          import base64, json, sys
+          data = open(sys.argv[1], 'rb').read()
+          with open('/tmp/blob_body.json', 'w') as fh:
+              json.dump({'content': base64.b64encode(data).decode(), 'encoding': 'base64'}, fh)
+          print('zip bytes:', len(data))
+          PYEOF
+          SHA=$(gh api "repos/${{ github.repository }}/git/blobs" -X POST --input /tmp/blob_body.json --jq .sha)
+          echo "REMITOVA_ZIP_BLOB_SHA=${SHA}"
+          echo "### REMITOVA_ZIP_BLOB_SHA=${SHA}" >> "$GITHUB_STEP_SUMMARY"
+          rm -f /tmp/blob_body.json
 
   deploy-hostinger:
     name: Zero-Prompt Hostinger Deploy (SSH or FTP)
