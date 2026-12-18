@@ -8,7 +8,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
-/** TEMPORARY CI probe — deleted before merge. Surfaces exact status/flags for failing pages. */
+/** TEMPORARY CI probe v2 — deleted before merge. */
 class TmpCiProbeTest extends TestCase
 {
     use RefreshDatabase;
@@ -25,22 +25,30 @@ class TmpCiProbeTest extends TestCase
         ]);
 
         $parts = [];
-        foreach ([['admin', '/portal/isp'], ['admin', '/portals/admin'], ['client', '/portal/orders'], ['client', '/portal/quotes'], ['client', '/portal/downloads']] as [$who, $url]) {
+        foreach ([['admin', '/portal/isp'], ['client', '/portal/orders'], ['client', '/portal/quotes'], ['admin', '/portal/services'], ['admin', '/portal/domains']] as [$who, $url]) {
             $actor = $who === 'admin' ? $admin : $client;
             $resp = $this->actingAs($actor)->get($url);
             $body = (string) $resp->getContent();
+            preg_match('/\[SEC=[^\]]*\]/', $body, $m1);
+            preg_match('/\[SEC-END=[^\]]*\]/', $body, $m2);
             $flags = [];
-            foreach (['[SEC=', 'BR-BILLING-OK', 'BR-ISP-OK', 'BR-DOWNLOADS-OK', 'Status history', 'Build the agreed', 'data-admin-tab'] as $needle) {
-                if (str_contains($body, $needle)) {
-                    $flags[] = substr($needle, 0, 10);
+            if (str_contains($body, 'Provider setup is explicit')) { $flags[] = 'ELSE'; }
+            if (str_contains($body, 'BR-SERVICES-OK')) { $flags[] = 'srv'; }
+            if (str_contains($body, 'BR-ISP-OK')) { $flags[] = 'isp'; }
+            if (str_contains($body, 'BR-DOMAINS-OK')) { $flags[] = 'dom'; }
+            if (str_contains($body, 'BR-BILLING-OK')) { $flags[] = 'bil'; }
+            if (str_contains($body, 'BR-DOWNLOADS-OK')) { $flags[] = 'dl'; }
+            if (str_contains($body, 'Status history')) { $flags[] = 'hist'; }
+            $err = '';
+            if ($resp->status() >= 500) {
+                if (preg_match('/Undefined variable[^<]{0,90}/', $body, $e)) {
+                    $err = ' E:'.$e[0];
+                } else {
+                    $plain = trim(preg_replace('/\s+/', ' ', strip_tags($body)));
+                    $err = ' E:'.substr($plain, 0, 130);
                 }
             }
-            $snippet = '';
-            if ($resp->status() >= 500) {
-                $plain = trim(preg_replace('/\s+/', ' ', strip_tags($body)));
-                $snippet = ' :: '.substr($plain, 0, 180);
-            }
-            $parts[] = $who.$url.'=>'.$resp->status().'['.implode(',', $flags).']'.$snippet;
+            $parts[] = $who.$url.'=>'.$resp->status().' '.($m1[0] ?? '-').' '.($m2[0] ?? '-').' ['.implode(',', $flags).']'.$err;
         }
 
         $this->fail('PROBES '.implode(' || ', $parts));
