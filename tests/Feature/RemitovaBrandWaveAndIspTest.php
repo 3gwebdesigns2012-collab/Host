@@ -35,7 +35,7 @@ class RemitovaBrandWaveAndIspTest extends TestCase
         // so assert the footer wave's own path data and band fills.
         $this->get('/')->assertOk()
             ->assertSee('q180,-22')
-            ->assertSee('fill="#bb0000"');
+            ->assertSee('fill="#bb0000"', false); // escape=false: attribute quotes must match literally
     }
 
     public function test_footer_wave_renders_general_brand_colours_on_other_tlds(): void
@@ -48,8 +48,8 @@ class RemitovaBrandWaveAndIspTest extends TestCase
         $this->app->instance('tenant', $tenant);
 
         $this->get('/')->assertOk()
-            ->assertSee('fill="#211d4c"')
-            ->assertDontSee('fill="#bb0000"');
+            ->assertSee('fill="#211d4c"', false)
+            ->assertDontSee('fill="#bb0000"', false);
     }
 
     public function test_redesigned_logo_assets_exist_and_are_referenced(): void
