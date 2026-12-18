@@ -73,8 +73,8 @@ return new class extends Migration
             $t->string('module', 191)->default(''); // service/provider contract identifier
             $t->string('idempotency_key', 191)->unique();
             $t->string('status', 24)->default('queued')->index(); // queued, processing, retrying, completed, failed, dead_letter
-            $t->unsignedTinyInt('attempts')->default(0);
-            $t->unsignedTinyInt('max_attempts')->default(5);
+            $t->tinyInteger('attempts')->unsigned()->default(0);
+            $t->tinyInteger('max_attempts')->unsigned()->default(5);
             $t->timestamp('next_retry_at')->nullable()->index();
             $t->text('last_error')->nullable();
             $t->json('result')->nullable();
