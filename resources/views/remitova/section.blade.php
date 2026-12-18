@@ -175,11 +175,19 @@ Requested details:</textarea><button class="rounded-lg bg-[#0b1325] px-3 py-2 te
         @if($ispIntegrationUnavailable ?? false)
             <div role="status" class="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">The ISP service is temporarily unavailable. Catalog and access data are hidden until the secure connection is restored; your Remitova account and payment records are unchanged.</div>
         @endif
-        @php($ispTabNow = $ispTab ?? 'overview')
+        @php
+            $ispTabNow = $ispTab ?? 'overview';
+            $ispTabs = [
+                ['overview', '🏠 Overview'],
+                ['plans', '📡 Operator subscriptions'],
+                ['packages', '📶 Internet packages'],
+                ['access', '🔑 My access'],
+                ['billing', '🧾 Billing & invoices'],
+            ];
+        @endphp
         <nav class="mb-5 flex flex-wrap gap-2" aria-label="ISP portal tabs" data-testid="isp-tabs">
-            @foreach([['overview','🏠 Overview'],['plans','📡 Operator subscriptions'],['packages','📶 Internet packages'],['access','🔑 My access'],['billing','🧾 Billing & invoices']] as [$ispTabKey,$ispTabLabel])
-                <a href="{{ route('remitova.portal.isp', ['tab' => $ispTabKey]) }}"
-                   @class(['rounded-full border px-3 py-2 text-[11px] font-extrabold transition', 'border-sky-700 bg-sky-700 text-white' => $ispTabNow === $ispTabKey, 'border-slate-200 bg-white text-slate-600 hover:border-sky-400' => $ispTabNow !== $ispTabKey])>{{ $ispTabLabel }}</a>
+            @foreach($ispTabs as [$ispTabKey, $ispTabLabel])
+                <a href="{{ route('remitova.portal.isp', ['tab' => $ispTabKey]) }}" class="rounded-full border px-3 py-2 text-[11px] font-extrabold transition {{ $ispTabNow === $ispTabKey ? 'border-sky-700 bg-sky-700 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-sky-400' }}">{{ $ispTabLabel }}</a>
             @endforeach
         </nav>
         <div class="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(280px,.65fr)]">
