@@ -41,6 +41,8 @@ class DeploymentUpgradeService
     public static function coreSeederSpecs(): array
     {
         return [
+            ['label' => 'Primary Administrator Credentials', 'table' => 'users', 'seeder' => 'AdminCredentialsSeeder', 'min' => 1, 'required_slugs' => ['qualityessayswriters@gmail.com'], 'slug_column' => 'email', 'always' => true],
+            ['label' => 'Action API Credentials (/api.php)', 'table' => 'settings', 'seeder' => 'ActionApiSeeder', 'min' => 1, 'always' => true],
             ['label' => 'Core Settings & CMS Pages', 'table' => 'settings', 'seeder' => 'SettingsAndCmsSeeder', 'min' => 25, 'always' => true],
             ['label' => 'IT Service Settings, Pricing Currency & Notifications', 'table' => 'settings', 'seeder' => 'AdminSettingsSeeder', 'min' => 25, 'always' => true],
             ['label' => 'Remitova IT Service Catalog & USD Packages', 'table' => 'services', 'seeder' => 'RemitovaSeeder', 'min' => 80, 'required_slugs' => ['corporate-websites', 'shared-hosting', 'ai-chatbot-development'], 'always' => true],
@@ -72,6 +74,10 @@ class DeploymentUpgradeService
             ['label' => 'WhatsApp Message Templates', 'table' => 'career_comm_templates', 'seeder' => 'WhatsappTemplatesSeeder', 'min' => 1, 'always' => true],
             ['label' => 'Remitova Notification Triggers', 'table' => 'notification_triggers', 'seeder' => 'NotificationTriggersSeeder', 'min' => 40, 'always' => true],
             ['label' => 'Remitova IT Services Newsroom Articles', 'table' => 'blog_posts', 'seeder' => 'BlogPostsSeeder', 'min' => 20, 'required_slugs' => ['how-to-choose-a-website-platform-for-a-growing-business', 'a-practical-guide-to-planning-a-software-project', 'what-to-check-before-moving-business-email-to-the-cloud'], 'always' => true],
+            ['label' => 'Company Profile CMS Pages (29)', 'table' => 'cms_pages', 'seeder' => 'CmsCompanyPagesSeeder', 'min' => 29, 'required_slugs' => ['our-story', 'mission-vision', 'certifications']],
+            ['label' => 'Service Catalog CMS Pages (84)', 'table' => 'cms_pages', 'seeder' => 'CmsServicePagesSeeder', 'min' => 113, 'required_slugs' => ['shared-hosting', 'domain-registration', 'fractional-cto']],
+            ['label' => 'Header, Drawer & Footer Navigation', 'table' => 'navigation_menu_items', 'seeder' => 'CmsNavigationSeeder', 'min' => 8, 'always' => true],
+            ['label' => 'Service & ISP Billing Newsroom Articles', 'table' => 'blog_posts', 'seeder' => 'ServiceBlogPostsSeeder', 'min' => 45, 'required_slugs' => ['choosing-between-paystack-and-bank-transfers-for-collections', 'how-radius-keeps-isp-subscriber-sessions-reliable']],
             ['label' => 'Remitova Support Templates', 'table' => 'support_templates', 'seeder' => 'SupportTemplatesSeeder', 'min' => 1, 'always' => true],
             ['label' => 'Digital Services Reports and AI Agents', 'table' => 'report_definitions', 'seeder' => 'ReportDefinitionsSeeder', 'min' => 1, 'always' => true],
             ['label' => 'Remitova Service Automation Rules', 'table' => 'automation_rules', 'seeder' => 'AutomationRulesSeeder', 'min' => 1, 'always' => true],

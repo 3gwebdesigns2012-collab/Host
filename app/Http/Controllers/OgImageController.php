@@ -82,24 +82,38 @@ class OgImageController extends Controller
     public function page(Request $request, string $key): Response
     {
         $seo = SeoSetting::query()->where('key', $key)->first();
+        $cmsPage = null;
+        if ($seo === null && \App\Models\CmsPage::query()->where(function ($q) use ($key) {
+            $q->where('slug', $key)->orWhere('page_key', $key);
+        })->where(function ($q) {
+            $q->whereNull('deleted_at');
+        })->where('is_published', true)->exists()) {
+            $cmsPage = \App\Models\CmsPage::query()
+                ->where(function ($q) use ($key) {
+                    $q->where('slug', $key)->orWhere('page_key', $key);
+                })
+                ->whereNull('deleted_at')
+                ->where('is_published', true)
+                ->first(['id', 'title', 'subtitle', 'slug', 'og_image', 'hero_image', 'template']);
+        }
         $brand = BrandingConfig::site();
         $tradeName = SeoMetaResolver::safeBrandName($brand);
         $countryName = trim((string) ($brand['country_name'] ?? 'Kenya')) ?: 'Kenya';
         $baseUrl = rtrim(SiteUrl::baseUrl(), '/');
         $displayUrl = preg_replace('#^https?://#i', '', $baseUrl) ?: 'remitova.co.ke';
 
-        $title = $seo?->og_title ?: $seo?->meta_title ?: "{$tradeName} — Digital Services in {$countryName}";
-        $subtitle = $seo?->og_description ?: $seo?->meta_description ?: "Software, hosting, cloud and managed IT services across {$countryName}.";
+        $title = $seo?->og_title ?: $seo?->meta_title ?: ($cmsPage?->title ?: "{$tradeName} — Digital Services in {$countryName}");
+        $subtitle = $seo?->og_description ?: $seo?->meta_description ?: ($cmsPage?->subtitle ?: "Software, hosting, cloud and managed IT services across {$countryName}.");
         $legacyMeta = '/automotive|vehicles?|\\bcars?\\b|dealerships?|showrooms?|auctions?|vehicle imports?|NTSA|KRA import|drive your dreams|voitures|kenya auto deals/i';
         if (preg_match($legacyMeta, $title.' '.$subtitle)) {
             $title = "{$tradeName} — Digital Services in {$countryName}";
             $subtitle = "Software, hosting, cloud and managed IT services across {$countryName}.";
         }
         $subtitle = Str::limit($subtitle, 74, '…');
-        $badge = strtoupper($seo?->label ?: str_replace(['.', '-', '_'], ' ', $key));
-        $photoRel = EditorialBlogMatrix::matchPhotoForTopic($title, $key, null);
+        $badge = strtoupper($seo?->label ?: ($cmsPage?->title !== null ? Str::limit($cmsPage->title, 30, '') : str_replace(['.', '-', '_'], ' ', $key)));
+        $photoRel = EditorialBlogMatrix::matchPhotoForTopic($title, $key, ($cmsPage?->hero_image ?? null) !== null && str_starts_with((string) $cmsPage->hero_image, '/') ? $cmsPage->hero_image : null);
 
-        $etag = '"og-page-'.md5($key.'|'.$title.'|'.$subtitle.'|'.$tradeName.'|'.$displayUrl.'|'.($brand['tagline'] ?? '')).'"';
+        $etag = '"og-page-'.md5($key.'|'.$title.'|'.$subtitle.'|'.$tradeName.'|'.$displayUrl.'|'.($brand['tagline'] ?? '').'|'.($cmsPage?->id ?? '')).'"';
         if ($request->header('If-None-Match') === $etag) {
             return response('', 304)
                 ->header('ETag', $etag)

@@ -1691,16 +1691,16 @@ class RemitovaOperationsController extends Controller
         if ($id) abort_unless($server, 404);
         $sameModule = $server && $server->module === $request->input('module');
         $data = $request->validate([
-            'name' => 'required|string|max:120', 'module' => 'required|in:manual,cpanel,custom_api,hostinger',
+            'name' => 'required|string|max:120', 'module' => 'required|in:manual,cpanel,custom_api,hostinger,cyberpanel',
             'auto_provision' => 'nullable|boolean', 'auto_suspend_overdue' => 'nullable|boolean',
             'suspension_grace_days' => 'nullable|integer|min:0|max:90', 'auto_terminate_overdue' => 'nullable|boolean',
             'termination_grace_days' => 'nullable|integer|min:1|max:365',
-            'hostname' => 'required_if:module,cpanel|nullable|string|max:190|regex:/^(?!https?:\/\/)[a-z0-9.-]+$/i',
+            'hostname' => 'required_if:module,cpanel,cyberpanel|nullable|string|max:190|regex:/^(?!https?:\/\/)[a-z0-9.-]+$/i',
             'api_base_url' => 'required_if:module,custom_api|nullable|url:https|max:500',
             'datacenter_code' => 'nullable|string|max:80|regex:/^[A-Za-z0-9_.-]+$/',
             'ip_address' => 'nullable|ip', 'username' => 'required_if:module,cpanel|nullable|string|max:80',
-            'api_token' => ($sameModule ? 'nullable' : 'required_if:module,cpanel,custom_api,hostinger').'|string|max:500',
-            'whm_port' => 'nullable|integer|in:2086,2087', 'nameservers' => 'nullable|string|max:1000',
+            'api_token' => ($sameModule ? 'nullable' : 'required_if:module,cpanel,custom_api,hostinger,cyberpanel').'|string|max:500',
+            'whm_port' => 'nullable|integer|in:2086,2087,8090,8091', 'nameservers' => 'nullable|string|max:1000',
         ]);
         if ($request->boolean('auto_terminate_overdue') && ! $request->boolean('auto_suspend_overdue')) {
             throw ValidationException::withMessages(['auto_terminate_overdue' => 'Enable RemitOva overdue suspension before enabling automatic termination.']);
@@ -1708,9 +1708,9 @@ class RemitovaOperationsController extends Controller
         if ($data['module'] === 'hostinger' && ($request->boolean('auto_suspend_overdue') || $request->boolean('auto_terminate_overdue'))) {
             throw ValidationException::withMessages(['module' => 'This Hostinger adapter does not expose suspension or termination automation.']);
         }
-        if (! in_array($data['module'], ['cpanel', 'custom_api', 'hostinger'], true)
+        if (! in_array($data['module'], ['cpanel', 'custom_api', 'hostinger', 'cyberpanel'], true)
             && ($request->boolean('auto_provision') || $request->boolean('auto_suspend_overdue') || $request->boolean('auto_terminate_overdue'))) {
-            throw ValidationException::withMessages(['module' => 'Automatic provisioning requires cPanel/WHM, a custom API or the Hostinger API adapter.']);
+            throw ValidationException::withMessages(['module' => 'Automatic provisioning requires cPanel/WHM, CyberPanel, a custom API or the Hostinger API adapter.']);
         }
         $settings = json_decode((string) ($server->settings ?? ''), true) ?: [];
         $settings['whm_port'] = (int) ($data['whm_port'] ?? $settings['whm_port'] ?? 2087);
@@ -1721,7 +1721,9 @@ class RemitovaOperationsController extends Controller
         if ($request->filled('api_token')) {
             $credentials = $data['module'] === 'cpanel'
                 ? ['username' => $data['username'], 'api_token' => trim($data['api_token'])]
-                : ['api_key' => trim($data['api_token'])];
+                : ($data['module'] === 'cyberpanel'
+                    ? ['username' => 'admin', 'api_token' => trim($data['api_token'])]
+                    : ['api_key' => trim($data['api_token'])]);
             $encrypted = Crypt::encryptString(json_encode($credentials, JSON_UNESCAPED_SLASHES) ?: '{}');
         } elseif ($server && $data['module'] === 'cpanel' && trim((string) ($data['username'] ?? '')) !== '') {
             try {

@@ -43,6 +43,22 @@ Prioritize immutable invoicing/credit-debit notes, recurring billing and dunning
 
 Implement these as separately permissioned products with public discovery and authenticated dashboards, but only charge for data/actions that a configured provider can actually supply. Add provider sync jobs, order state machines, usage limits, reporting and explicit fallback/manual states. Seed service catalogs as editable categories and packages; do not claim thousands of live vendor-backed services merely because catalog rows can be generated.
 
+## Delivery status — 2026-12-17 work session
+
+Landed in this branch (feature-tested in CI; unverified provider behaviour stays labelled unverified):
+
+| Item | Status |
+|---|---|
+| Installer lock / zero-touch upgrades | **Landed.** `CheckInstalledMiddleware` + `DeploymentUpgradeService`: after first install, later deployments run only additive migrations and the idempotent `coreSeederSpecs()` registry — no reinstall prompt, no DB overwrite. New seeders (admin credentials, action-API credentials, company/service CMS pages, navigation, service+ISP newsroom articles) are registered for upgrade backfill. |
+| Primary administrator account | **Landed.** `AdminCredentialsSeeder` seeds `qualityessayswriters@gmail.com` idempotently (operator password); never touches other user rows. |
+| WHMCS-style action API | **Landed.** `POST/GET /api.php` with identifier+secret (settings `api.action_*`, editable in Admin → Settings → API Credentials Vault, optional IP allowlist). Commands: `GetClients`, `GetClientsDetails`, `GetInvoices`, `GetTransactions`, `AddOrder` (idempotency key), `OpenTicket` (idempotency key), `SendEmail`. WHMCS response shape (`result`/`errorcode`/`message`). |
+| CyberPanel hosting adapter | **Landed, unverified until Test Connection passes.** `cyberpanel` module: health check (`getUsers`), `createCPUser` provisioning, suspend/unsuspend/terminate/change-password lifecycle, account inventory sync, admin select/eligibility wiring. Package import, SSO and usage metrics are explicitly unavailable in this adapter — no unsupported behaviour is represented as working. |
+| Unified blog (ISP + main) | **Landed.** `/isp/blog*` 301-redirects to the main `/blog`; the shared newsroom now carries ISP billing/operations topics (vouchers, PPPoE scaling, pricing, hotspot billing, MikroTik QoS, churn portals, edge hardening, onboarding automation) alongside all service topics. |
+| Per-page og:image + watermark | **Landed.** `/og/page/{slug}.jpg` falls back to the CmsPage title/subtitle when no SeoSetting exists; CMS seeders point `og_image` at the generated branded cards (1200×630, ETag-cached). `ImageWatermarkService` stamps logo **and** the "RemitOva" name at the bottom-left on every watermarked image. |
+| Admin CRUD: pages, menus, tabs | **Landed.** Pages add/edit/delete with editable `og_image`; menu admin manages **header, drawer and footer** locations with drag ordering, per-item location moves, groups, badges and visibility. Header carries the concise important tabs, drawer carries the full list, footer carries the low-traffic directory. |
+
+Still open (tracked, not claimed): named-registrar adapters, Plesk/DirectAdmin, Hostinger hPanel SSO/usage/lifecycle (read-only order adapter today), SMM vendor dispatch, paid SEO data products, AI/GitHub/monitoring end-to-end products, and live sandbox certification of every adapter.
+
 ## Integration and release gates
 
 - No unsupported named panel, registrar, payment, SEO or SMM adapter is represented as live.

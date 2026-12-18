@@ -200,6 +200,38 @@ jobs:
             /tmp/phpunit.log
           if-no-files-found: ignore
 
+      # Full extract-and-install deliverable: tracked tree + both Composer
+      # vendor trees + storage skeleton, for direct upload to public_html.
+      - name: Build vendor-inclusive deployment ZIP
+        run: |
+          set -euo pipefail
+          STAGE="/tmp/remitova_full_zip"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+          git archive HEAD | tar -x -C "$STAGE"
+          cp -a vendor "$STAGE/vendor"
+          mkdir -p "$STAGE/modules/isp-platform"
+          cp -a modules/isp-platform/vendor "$STAGE/modules/isp-platform/vendor"
+          # Main-app storage skeleton is not tracked (server-owned); a fresh
+          # public_html extract still needs the writable Laravel directories.
+          for d in storage/app/public storage/app/private storage/framework/cache/data storage/framework/sessions storage/framework/testing storage/framework/views storage/logs public/uploads; do
+            mkdir -p "$STAGE/$d"
+            printf '*\n!.gitignore\n' > "$STAGE/$d/.gitignore"
+          done
+          rm -f "$STAGE/.env" "$STAGE/storage/installed.lock" "$STAGE/storage/deploy_migrations.hash"
+          find "$STAGE/bootstrap/cache" -maxdepth 1 -name '*.php' -delete 2>/dev/null || true
+          cd "$STAGE"
+          zip -qr /home/runner/work/remitova-deploy-full.zip .
+          ls -lh /home/runner/work/remitova-deploy-full.zip
+
+      - name: Upload deployment ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: remitova-deploy-full
+          path: /home/runner/work/remitova-deploy-full.zip
+          retention-days: 5
+          if-no-files-found: error
+
   deploy-hostinger:
     name: Zero-Prompt Hostinger Deploy (SSH or FTP)
     needs: test-and-lint

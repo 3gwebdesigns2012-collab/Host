@@ -99,6 +99,7 @@ return Application::configure(basePath: dirname(__DIR__))
         });
 
         $middleware->validateCsrfTokens(except: [
+            'api.php',
             'api/v1/mpesa/callback',
             'api/v1/payments/*/webhook',
             'api/v1/gateways/*/webhook',

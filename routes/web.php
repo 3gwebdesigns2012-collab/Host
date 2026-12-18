@@ -73,6 +73,11 @@ Route::prefix('install')->name('installer.')->group(function () {
     Route::post('/run', [InstallerController::class, 'run'])->name('run');
 });
 
+// WHMCS-style action API (identifier + secret, server-to-server). See
+// app/Http/Controllers/RemitovaActionApiController.php for supported commands.
+Route::match(['get', 'post'], '/api.php', [\App\Http\Controllers\RemitovaActionApiController::class, 'handle'])
+    ->name('remitova.action.api');
+
 // Dedicated public Remitova domain catalog route, before the legacy and section catch-alls.
 Route::get('/domains', [\App\Http\Controllers\PortalController::class, 'domains'])
     ->name('remitova.domains.index');

@@ -350,7 +350,7 @@ class PortalController extends BaseController
             $data['hostingPackages'] = $hostingPackages->filter(function ($package) use ($availableServers) {
                 if (! $package->hosting_server_id) return true;
                 $server = $availableServers->get($package->hosting_server_id);
-                if (! $server || ! in_array($server->module, ['manual', 'cpanel', 'custom_api', 'hostinger'], true)) return false;
+                if (! $server || ! in_array($server->module, ['manual', 'cpanel', 'custom_api', 'hostinger', 'cyberpanel'], true)) return false;
                 if (in_array($server->module, ['cpanel', 'custom_api', 'hostinger'], true)
                     && trim((string) $package->provisioning_plan) === '') return false;
                 return ! in_array($server->module, ['cpanel', 'hostinger'], true) || $package->package_type === 'hosting';
@@ -584,7 +584,7 @@ class PortalController extends BaseController
         $hostingServer = $hostingServerId ? DB::table('remitova_servers')->where('id', $hostingServerId)->first() : null;
         abort_if($hostingServerId && (! $hostingServer || $hostingServer->status !== 'active'
             || ($hostingServer->tenant_id && (int) $hostingServer->tenant_id !== (int) $tenantId)
-            || ! in_array($hostingServer->module, ['manual', 'cpanel', 'custom_api', 'hostinger'], true)
+            || ! in_array($hostingServer->module, ['manual', 'cpanel', 'custom_api', 'hostinger', 'cyberpanel'], true)
             || (in_array($hostingServer->module, ['cpanel', 'hostinger'], true) && $package->package_type !== 'hosting')),
             422, 'The selected hosting server is unavailable or incompatible with this product.');
         abort_if($hostingServer && in_array($hostingServer->module, ['cpanel', 'custom_api', 'hostinger'], true)

@@ -31,13 +31,12 @@ final class CmsMediaAndPaginationTest extends TestCase
         return \App\Models\User::findOrFail($id)->createToken('cms-tests')->plainTextToken;
     }
 
-    public function test_blog_index_remains_available_before_the_public_cms_table_is_migrated(): void
+    public function test_blog_index_redirects_to_the_unified_main_site_newsroom(): void
     {
-        Schema::shouldReceive('hasTable')->once()->with('site_pages')->andReturn(false);
-
-        $this->get('/blog')->assertOk()
-            ->assertSee('<title>', false)
-            ->assertSee('article catalogue is temporarily unavailable');
+        // The unified blog lives on the main RemitOva website: no module DB read,
+        // no fallback page — every /isp/blog request is a permanent redirect.
+        $response = $this->get('/blog')->assertStatus(301);
+        self::assertStringEndsWith('/blog', (string) $response->headers->get('Location'));
     }
 
     public function test_published_cms_pages_are_discoverable_in_public_navigation(): void

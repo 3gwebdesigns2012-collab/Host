@@ -111,8 +111,18 @@ Route::get('/.well-known/netbill-probe', [\App\Http\Controllers\CustomDomainCont
 Route::get('/.well-known/acme-challenge/{token}', [\App\Http\Controllers\CustomDomainController::class,'acmeChallenge'])->name('custom-domain.acme')->where('token', '[A-Za-z0-9_-]{1,190}');
 
 // Searchable, paginated public CMS content and search metadata; admin records are managed through the dashboard API.
-Route::get('/blog', [\App\Http\Controllers\PublicInfoController::class, 'blog'])->name('blog.index');
-Route::get('/blog/{slug}', [\App\Http\Controllers\PublicInfoController::class, 'blogArticle'])->name('blog.article')->where('slug', '[a-z0-9]+(?:-[a-z0-9]+)*');
+// Unified RemitOva blog: the ISP portal newsroom lives on the main website
+// (a single /blog across both portals). Legacy /isp/blog URLs 301-redirect.
+Route::get('/blog', function () {
+    $main = preg_replace('#/isp$#', '', rtrim((string) config('app.url'), '/'));
+
+    return redirect()->to($main.'/blog', 301);
+})->name('blog.index');
+Route::get('/blog/{slug}', function (string $slug) {
+    $main = preg_replace('#/isp$#', '', rtrim((string) config('app.url'), '/'));
+
+    return redirect()->to($main.'/blog/'.$slug, 301);
+})->name('blog.article')->where('slug', '[a-z0-9]+(?:-[a-z0-9]+)*');
 Route::get('/sitemap.xml', [\App\Http\Controllers\PublicInfoController::class, 'sitemap'])->name('sitemap');
 Route::get('/sitemap/core.xml', [\App\Http\Controllers\PublicInfoController::class, 'sitemapCore'])->name('sitemap.core');
 Route::get('/sitemap/pages/{page}.xml', [\App\Http\Controllers\PublicInfoController::class, 'sitemapPages'])->whereNumber('page')->name('sitemap.pages');

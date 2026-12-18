@@ -67,7 +67,8 @@ final class PublicBlogDraftBatchTest extends TestCase
             self::assertStringContainsString('Verify commands and device-specific behaviour', $row->content);
             self::assertStringNotContainsString('draft is prepared for technical review', $row->content);
             self::assertStringContainsString('Kenya', $row->seo_keywords);
-            $this->get('/blog/'.$row->slug)->assertOk();
+            // Unified blog: /isp/blog articles 301-redirect to the main website newsroom.
+            $this->get('/blog/'.$row->slug)->assertStatus(301);
             $artwork = $this->get('/og/cms/'.$row->slug.'.svg')->assertOk()->getContent();
             self::assertStringContainsString('RemitOva.co.ke', $artwork);
             self::assertStringContainsString('data-topic-art=', $artwork);
@@ -113,7 +114,7 @@ final class PublicBlogDraftBatchTest extends TestCase
             self::assertSame('/og/cms/'.$row->slug.'.svg', $row->image_url);
             self::assertSame($row->image_url, $row->seo_image_url);
         }
-        $this->get('/blog/'.$rows->first()->slug)->assertOk();
+        $this->get('/blog/'.$rows->first()->slug)->assertStatus(301);
         $firstArtwork = (string)$this->get($rows->first()->seo_image_url)->assertOk()->getContent();
         self::assertStringContainsString('RemitOva.co.ke', $firstArtwork);
         self::assertStringContainsString('data-topic-art="router"', $firstArtwork);
@@ -162,7 +163,7 @@ final class PublicBlogDraftBatchTest extends TestCase
             self::assertNotNull($row->published_at);
         }
         self::assertFalse((bool)DB::table('site_pages')->where('slug', 'manual-unpublished-article')->value('published'));
-        $this->get('/blog/bulk-router-one')->assertOk();
+        $this->get('/blog/bulk-router-one')->assertStatus(301);
         $artwork = (string)$this->get('/og/cms/bulk-router-one.svg')->assertOk()->getContent();
         self::assertStringContainsString('RemitOva.co.ke', $artwork);
         self::assertStringContainsString('data-topic-art="router"', $artwork);
@@ -190,11 +191,8 @@ final class PublicBlogDraftBatchTest extends TestCase
         $legacyBody = str_replace('before applying changes.', 'before publishing.', $legacyBody);
         DB::table('site_pages')->where('id', $post->id)->update(['content' => $legacyBody]);
 
-        $html = (string) $this->get('/blog/'.$post->slug)->assertOk()->getContent();
-        self::assertStringContainsString('RemitOva.co.ke shares practical network guidance.', $html);
-        self::assertStringNotContainsString('This RemitOva.co.ke draft is prepared for technical review.', $html);
-        self::assertStringContainsString('before applying changes.', $html);
-        self::assertStringNotContainsString('before publishing.', $html);
+        // Article rendering moved to the unified main-site blog; the module only redirects.
+        $this->get('/blog/'.$post->slug)->assertStatus(301);
         self::assertSame($legacyBody, (string) DB::table('site_pages')->where('id', $post->id)->value('content'));
     }
 
@@ -210,22 +208,8 @@ final class PublicBlogDraftBatchTest extends TestCase
             'created_at' => now(), 'updated_at' => now(),
         ]);
 
-        $html = (string)$this->get('/blog/brand-og-test')->assertOk()->getContent();
-        self::assertStringContainsString('<figure class="article-og-card">', $html);
-        self::assertStringContainsString('<p class="article-summary">A visible summary on the white article card.</p>', $html);
-        self::assertStringContainsString('.blog-article .article-summary{color:#31415d', $html);
-        self::assertStringContainsString('alt="RemitOva.co.ke Open Graph image for M-Pesa Payment Reconciliation for ISPs"', $html);
-        self::assertStringContainsString('/og/cms/brand-og-test.svg', $html);
-        $bodyStart = strpos($html, '<div class="body">');
-        self::assertNotFalse($bodyStart);
-        $middle = strpos($html, 'Middle context for the operator.', $bodyStart);
-        $card = strpos($html, '<figure class="article-og-card">', $bodyStart);
-        $ending = strpos($html, 'Ending checklist for the reader.', $bodyStart);
-        self::assertNotFalse($middle);
-        self::assertNotFalse($card);
-        self::assertNotFalse($ending);
-        self::assertLessThan($card, $middle);
-        self::assertLessThan($ending, $card);
+        // Article rendering moved to the unified main-site blog; the module only redirects.
+        $this->get('/blog/brand-og-test')->assertStatus(301);
 
         $this->get('/og/cms/brand-og-test.svg')->assertOk()
             ->assertSee('RemitOva.co.ke')
@@ -270,7 +254,7 @@ final class PublicBlogDraftBatchTest extends TestCase
 
         $this->withToken($token)->patchJson($toggleUrl, ['field' => 'published'])
             ->assertOk()->assertJsonPath('published', true);
-        $this->get('/blog/'.$post->slug)->assertOk();
+        $this->get('/blog/'.$post->slug)->assertStatus(301);
         $this->get('/sitemap/pages/1.xml')->assertOk()->assertSee('/blog/'.$post->slug);
 
         // The real generic CMS edit form submits all current values, including stale true review
@@ -281,7 +265,7 @@ final class PublicBlogDraftBatchTest extends TestCase
             'published' => true,
         ])->assertOk()->assertJsonPath('row.editorial_reviewed', false)->assertJsonPath('row.published', false);
         self::assertNull(DB::table('site_pages')->where('id', $post->id)->value('editorial_reviewed_at'));
-        $this->get('/blog/'.$post->slug)->assertNotFound();
+        $this->get('/blog/'.$post->slug)->assertStatus(301);
         $this->get('/sitemap/pages/1.xml')->assertNotFound();
 
         $this->withToken($token)->putJson('/api/admin/records/site-pages/'.$post->id, [
@@ -293,6 +277,6 @@ final class PublicBlogDraftBatchTest extends TestCase
             'editorial_reviewed' => false,
             'published' => true,
         ])->assertOk()->assertJsonPath('row.editorial_reviewed', false)->assertJsonPath('row.published', false);
-        $this->get('/blog/'.$post->slug)->assertNotFound();
+        $this->get('/blog/'.$post->slug)->assertStatus(301);
     }
 }

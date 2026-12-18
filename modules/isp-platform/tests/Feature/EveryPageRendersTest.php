@@ -54,7 +54,6 @@ final class EveryPageRendersTest extends TestCase
             'platform status page' => ['/status'],
             'knowledge base' => ['/kb'],
             'changelog' => ['/changelog'],
-            'public blog' => ['/blog'],
         ];
     }
 
