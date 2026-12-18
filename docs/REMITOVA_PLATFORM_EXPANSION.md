@@ -40,6 +40,18 @@ A deliverable is **done** only after its authorization rules, persistence, failu
 | P19 | Regional/public portal UX | Unified RemitOva public catalog, portal dashboard/nav, account/services/domains/billing/support/SEO/SMM/AI/GitHub/monitoring, accessible responsive components and locale-specific storefronts | Partial; portal shell exists, module dashboards are uneven |
 | P20 | Install, docs and release validation | Safe installer, seeders/factories/demo data, migrations, deployment/cron/provider/tenant/API docs, permission and tenant isolation suite, queue/provider failure tests, restore/rollback runbooks | Partial; deployment/docs foundation exists |
 
+## Order flow & catalog increment — 2026-12-17
+
+Landed against P1/P7/P8/P11 of the work-package table (feature-tested in CI; provider behaviour stays labelled unverified):
+
+- **Order recording backbone**: `remitova_order_items` (backfilled + written at creation), `remitova_order_status_history`, `remitova_order_fulfillments`, `remitova_entitlements`, plus `remitova_orders` lifecycle columns (`paid_at`/`activated_at`/`cancelled_at`/`source`).
+- **12-status state machine** (`App\Services\Orders\OrderLifecycle`) with validated transitions; every hop appends history **and** audit rows carrying actor, reason, metadata and timestamp. `processing` remains the provisioning alias used by existing flows.
+- **Fulfillment queue**: unique idempotency keys, 1m/5m/30m/2h/12h backoff, dead-letter after five attempts, every-minute `remitova:fulfillments-retry` scheduler, and an admin dead-letter/retry panel at `/admin/remitova/orders`.
+- **Post-payment visibility**: client My Orders status-history timeline, `/portal/downloads` entitlement page with signed owner-scoped links, and customer-scoped action-API commands (`GetOrders`, `GetOrder`, `GetInvoice`, `GetClientsProducts`, `GetDomains`, `GetEntitlements`).
+- **Order numbers** unified on `ORD-YYYY-NNNNNN`.
+- **Catalog taxonomy**: `RemitovaSeeder` now seeds all ten sale groups (hosting, domains, security, email, AI, digital products, marketing, developer, business, reseller programs) as editable categories × offerings × price tiers — the combinatorial packaging path to 2,000+ SKU rows without fabricated vendor-backed listings.
+- **Digital delivery engine**: paid orders with a `download_path` line item grant idempotent entitlements (auto license keys), with consume/revoke/revocation semantics and audited downloads.
+
 ## Staged delivery order
 
 1. Run the full PHP/MariaDB CI suite for the current hosting, SSO and domain-management work; address failures before calling the increment complete.

@@ -134,10 +134,13 @@ class ProvisionPaidHostingOrder implements ShouldQueue
                         ->whereIn('service_packages.package_type', HostingProductTypes::TYPES)
                         ->where('remitova_service_instances.status', '!=', 'active')->exists();
                     if (! $pendingHosting) {
-                        DB::table('remitova_orders')->where('id', $this->orderId)
-                            ->whereNotIn('status', ['cancelled', 'refunded'])->update([
-                            'status' => 'active', 'updated_at' => now(),
-                        ]);
+                        if (! \App\Services\Orders\OrderLifecycle::tryTransition($this->orderId, 'active', 'cron', null,
+                            'All ordered services finished provisioning', ['job' => 'ProvisionPaidHostingOrder'])) {
+                            DB::table('remitova_orders')->where('id', $this->orderId)
+                                ->whereNotIn('status', ['cancelled', 'refunded'])->update([
+                                'status' => 'active', 'updated_at' => now(),
+                            ]);
+                        }
                     }
                     if (DB::getSchemaBuilder()->hasTable('remitova_audit_logs')) {
                         DB::table('remitova_audit_logs')->insert([
@@ -169,5 +172,43 @@ class ProvisionPaidHostingOrder implements ShouldQueue
                 report($exception);
             }
         }
+
+        $this->recordFulfillmentOutcome();
+    }
+
+    /** Order-level fulfillment ledger outcome: completed, retry (all failed) or deferred to the manual queue. */
+    private function recordFulfillmentOutcome(): void
+    {
+        $key = \App\Services\Orders\FulfillmentService::keyFor('hosting_provision', $this->orderId);
+        try {
+            $row = DB::table('remitova_order_fulfillments')->where('idempotency_key', $key)->first();
+            if (! $row || in_array($row->status, ['completed', 'dead_letter'], true)) {
+                return;
+            }
+            $statuses = DB::table('remitova_service_instances')->where('order_id', $this->orderId)->pluck('status');
+            $delivered = $statuses->contains(fn ($status) => in_array($status, ['active', 'provisioning'], true));
+            $failed = $statuses->contains(fn ($status) => $status === 'failed');
+            if ($delivered) {
+                \App\Services\Orders\FulfillmentService::markCompleted($key, ['outcome' => 'provisioned', 'instances' => $statuses->all()]);
+            } elseif ($failed) {
+                $delay = \App\Services\Orders\FulfillmentService::markFailed($key, 'One or more service instances failed provisioning.');
+                if ($delay !== null) {
+                    self::dispatch($this->orderId)->delay(now()->addSeconds($delay));
+                }
+            } else {
+                \App\Services\Orders\FulfillmentService::markCompleted($key, ['outcome' => 'deferred_manual_queue', 'note' => 'No API-mapped provider plan; held for admin provisioning.']);
+            }
+        } catch (Throwable $exception) {
+            report($exception);
+        }
+    }
+
+    public function failed(Throwable $exception): void
+    {
+        \App\Services\Orders\FulfillmentService::handleJobFailure(
+            \App\Services\Orders\FulfillmentService::keyFor('hosting_provision', $this->orderId),
+            $exception->getMessage(),
+            fn (int $delay) => self::dispatch($this->orderId)->delay(now()->addSeconds($delay)),
+        );
     }
 }

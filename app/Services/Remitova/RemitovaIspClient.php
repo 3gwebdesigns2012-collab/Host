@@ -69,7 +69,7 @@ final class RemitovaIspClient
             || ! is_string($data['consume_url'] ?? null)) {
             throw new RuntimeException('The ISP service returned an invalid SSO ticket response.');
         }
-        $base = parse_url(rtrim((string) config('services.remitova_isp.base_url'), '/'));
+        $base = parse_url($this->baseUrl());
         $consume = parse_url($data['consume_url']);
         $expectedPath = rtrim((string) ($base['path'] ?? ''), '/').'/sso/consume';
         if (! $base || ! $consume || strtolower((string) ($base['scheme'] ?? '')) !== strtolower((string) ($consume['scheme'] ?? ''))
@@ -83,10 +83,44 @@ final class RemitovaIspClient
         return ['ticket' => $data['ticket'], 'consume_url' => $data['consume_url']];
     }
 
+    /**
+     * Runtime-configurable base URL: admin-saved setting beats .env config,
+     * then the documented same-host /isp mount (DEPLOYMENT.md) as the default.
+     */
+    public function baseUrl(): string
+    {
+        $runtime = trim((string) \App\Models\Setting::getValue('isp.base_url', ''));
+        if ($runtime !== '') {
+            return rtrim($runtime, '/');
+        }
+        $configured = trim((string) config('services.remitova_isp.base_url', ''));
+        if ($configured !== '') {
+            return rtrim($configured, '/');
+        }
+
+        return rtrim((string) config('app.url', ''), '/').rtrim((string) config('app.isp_path', '/isp'), '/');
+    }
+
+    /** Runtime-configurable shared secret (stored encrypted in settings) with .env fallback. */
+    public function sharedSecret(): string
+    {
+        $runtime = trim((string) \App\Models\Setting::getValue('isp.shared_secret', ''));
+        if ($runtime !== '') {
+            return $runtime;
+        }
+
+        return (string) config('services.remitova_isp.shared_secret', '');
+    }
+
+    public function isConfigured(): bool
+    {
+        return strlen($this->sharedSecret()) >= 32;
+    }
+
     private function request(string $method, string $endpoint, array $payload = [], ?string $idempotencyKey = null): array
     {
-        $baseUrl = rtrim((string) config('services.remitova_isp.base_url'), '/');
-        $secret = (string) config('services.remitova_isp.shared_secret');
+        $baseUrl = $this->baseUrl();
+        $secret = $this->sharedSecret();
         if ($baseUrl === '' || strlen($secret) < 32) {
             throw new RuntimeException('The ISP integration is not configured.');
         }

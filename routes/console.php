@@ -252,3 +252,31 @@ Artisan::command('remitova:hosting-overdue-dispatch', function () {
     return 0;
 })->purpose('Apply explicitly enabled overdue hosting suspension and termination policies');
 Schedule::command('remitova:hosting-overdue-dispatch')->dailyAt('02:45')->withoutOverlapping();
+
+Artisan::command('remitova:fulfillments-retry', function (): int {
+    if (! Schema::hasTable('remitova_order_fulfillments')) {
+        $this->warn('Order fulfillment ledger migration is not installed.');
+        return 0;
+    }
+
+    $dispatched = 0;
+    $rows = \App\Services\Orders\FulfillmentService::dueForRetry(25);
+    foreach ($rows as $row) {
+        DB::table('remitova_order_fulfillments')->where('id', $row->id)->update([
+            'status' => \App\Services\Orders\FulfillmentService::STATUS_PROCESSING,
+            'updated_at' => now(),
+        ]);
+        match ((string) $row->type) {
+            'hosting_provision' => \App\Jobs\ProvisionPaidHostingOrder::dispatch((int) $row->order_id),
+            'domain_register' => \App\Jobs\ProvisionPaidDomainOrder::dispatch((int) $row->order_id),
+            default => null,
+        };
+        $dispatched++;
+    }
+
+    if ($dispatched > 0) {
+        $this->info("Dispatched {$dispatched} order fulfillment retry job(s).");
+    }
+    return 0;
+})->purpose('Re-dispatch failed order fulfillments on the 1m/5m/30m/2h/12h backoff schedule');
+Schedule::command('remitova:fulfillments-retry')->everyMinute()->withoutOverlapping();

@@ -87,9 +87,22 @@ class BillingService
             $serviceAlreadyActive = $invoice->service_instance_id && DB::table('remitova_service_instances')
                 ->where('id', $invoice->service_instance_id)->where('status', 'active')->exists();
             if ($invoice->order_id && $fullyPaid && ! $serviceAlreadyActive) {
+                // Lifecycle: pending/awaiting_payment → paid → processing (history + audit on every hop).
+                \App\Services\Orders\OrderLifecycle::tryTransition((int) $invoice->order_id, 'paid', 'gateway', null,
+                    'Payment recorded for invoice '.$invoice->number,
+                    ['invoice_id' => $invoiceId, 'reference' => $reference, 'amount' => $amount]);
+                \App\Services\Orders\OrderLifecycle::tryTransition((int) $invoice->order_id, 'processing', 'system', null,
+                    'Fulfillment queued after payment', ['invoice_id' => $invoiceId]);
                 DB::table('remitova_orders')->where('id', $invoice->order_id)->whereNotIn('status', ['cancelled', 'refunded'])->update([
                     'status' => 'processing', 'updated_at' => now(),
                 ]);
+            }
+            if ($invoice->order_id && $fullyPaid) {
+                try {
+                    \App\Services\Orders\EntitlementService::issueForPaidOrder((int) $invoice->order_id);
+                } catch (\Throwable $entitlementException) {
+                    report($entitlementException);
+                }
             }
             if ($invoice->order_id && $fullyPaid && DB::getSchemaBuilder()->hasTable('remitova_domain_requests')) {
                 DB::table('remitova_domain_requests')->where('order_id', $invoice->order_id)->where('status', 'pending')->update(['status' => 'paid', 'updated_at' => now()]);
@@ -136,8 +149,13 @@ class BillingService
         if ($recordedNewPayment && $paidInvoice && $paidInvoice->status === 'paid' && $paidInvoice->order_id && ! $alreadyActiveService) {
             $domainOrder = DB::getSchemaBuilder()->hasTable('remitova_domain_requests')
                 && DB::table('remitova_domain_requests')->where('order_id', $paidInvoice->order_id)->where('invoice_id', $paidInvoice->id)->exists();
-            if ($domainOrder) \App\Jobs\ProvisionPaidDomainOrder::dispatch((int) $paidInvoice->order_id)->afterCommit();
-            else \App\Jobs\ProvisionPaidHostingOrder::dispatch((int) $paidInvoice->order_id)->afterCommit();
+            if ($domainOrder) {
+                \App\Services\Orders\FulfillmentService::begin((int) $paidInvoice->order_id, 'domain_register', 'CustomApiRegistrar');
+                \App\Jobs\ProvisionPaidDomainOrder::dispatch((int) $paidInvoice->order_id)->afterCommit();
+            } else {
+                \App\Services\Orders\FulfillmentService::begin((int) $paidInvoice->order_id, 'hosting_provision', 'HostingProvisioner');
+                \App\Jobs\ProvisionPaidHostingOrder::dispatch((int) $paidInvoice->order_id)->afterCommit();
+            }
         }
 
         if ($recordedNewPayment && $paidInvoice) {

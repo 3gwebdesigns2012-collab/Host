@@ -530,7 +530,7 @@ class PlatformApiController extends Controller
         $currency=strtoupper((string)$converted['currency']);
         $cycle=$package?->billing_cycle??($service?->service_type==='recurring'?'monthly':'one_time');
         $tax=$billing->quoteTax($amount,$region);
-        $orderNumber='ORD-'.strtoupper(Str::random(10));
+        $orderNumber=\App\Services\Orders\OrderNumber::next();
         $invoiceNumber='INV-'.strtoupper(Str::random(10));
         $recurring=BillingCycle::isRecurring($cycle);
         $periodStart=now();
@@ -564,6 +564,17 @@ class PlatformApiController extends Controller
                     'billing_period_start'=>$periodStart->toDateString(),'billing_period_end'=>$periodEnd?->toDateString(),
                     'created_at'=>now(),'updated_at'=>now(),
                 ]);
+                foreach($lines as $line){
+                    DB::table('remitova_order_items')->insert([
+                        'order_id'=>$orderId,'service_instance_id'=>$instanceId,
+                        'description'=>mb_substr((string)$line['description'],0,191),
+                        'product_type'=>str_contains(mb_strtolower((string)$line['description']),'tax')?'tax':'service',
+                        'quantity'=>max(1,(int)($line['quantity']??1)),'unit_price'=>(float)($line['unit_price']??0),
+                        'amount'=>(float)($line['amount']??0),'currency'=>strtoupper((string)($line['currency']??$currency)),
+                        'created_at'=>now(),'updated_at'=>now(),
+                    ]);
+                }
+                \App\Services\Orders\OrderLifecycle::recordCreated($orderId,'pending','customer',(int)$user->id,$user->email,['source'=>'api','invoice'=>$invoiceNumber]);
                 DB::table('remitova_audit_logs')->insert([
                     'user_id'=>$user->id,'tenant_id'=>$user->tenant_id??null,'action'=>'api.order_created',
                     'subject_type'=>'order','subject_id'=>$orderId,'ip_address'=>request()->ip(),

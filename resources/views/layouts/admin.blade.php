@@ -20,6 +20,7 @@
         'Remitova operations' => [
             ['remitova.admin', 'remitova.admin', '📊 Operations overview'],
             ['admin.remitova.operations', 'admin.remitova.operations*', '🧾 Orders, billing & support'],
+            ['admin.remitova.orders', 'admin.remitova.orders*', '📦 Order flow & fulfillment'],
             ['admin.remitova.catalog', 'admin.remitova.catalog*', '🧩 Services & packages'],
             ['admin.remitova.isp', 'admin.remitova.isp*', '📡 ISP control centre'],
             ['admin.users.index', 'admin.users.index', '👥 Client accounts'],

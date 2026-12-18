@@ -47,7 +47,20 @@ class ProvisionPaidDomainOrder implements ShouldQueue
 
             return ['request' => $request, 'invoice' => $invoice, 'pricing' => $tld];
         });
-        if (! $claimed) return;
+        if (! $claimed) {
+            try {
+                $key = \App\Services\Orders\FulfillmentService::keyFor('domain_register', $this->orderId);
+                $pendingRow = DB::table('remitova_order_fulfillments')->where('idempotency_key', $key)
+                    ->whereIn('status', ['queued', 'processing'])->first();
+                if ($pendingRow) {
+                    \App\Services\Orders\FulfillmentService::markCompleted($key, ['outcome' => 'deferred', 'note' => 'Invoice unpaid or registrar not assigned yet; nothing to register.']);
+                }
+            } catch (Throwable $rowException) {
+                report($rowException);
+            }
+
+            return;
+        }
 
         $request = $claimed['request'];
         try {
@@ -89,7 +102,12 @@ class ProvisionPaidDomainOrder implements ShouldQueue
                 DB::table('remitova_service_instances')->where('id', $instance->id)->update([
                     'status' => 'active', 'next_due_at' => $expiresAt, 'last_provisioned_at' => now(), 'updated_at' => now(),
                 ]);
-                DB::table('remitova_orders')->where('id', $this->orderId)->update(['status' => 'active', 'updated_at' => now()]);
+                if (! \App\Services\Orders\OrderLifecycle::tryTransition($this->orderId, 'active', 'cron', null,
+                    'Domain registered and service activated', ['job' => 'ProvisionPaidDomainOrder', 'domain' => $request->domain])) {
+                    DB::table('remitova_orders')->where('id', $this->orderId)
+                        ->whereNotIn('status', ['cancelled', 'refunded', 'terminated'])
+                        ->update(['status' => 'active', 'updated_at' => now()]);
+                }
                 if (DB::getSchemaBuilder()->hasTable('remitova_audit_logs')) {
                     DB::table('remitova_audit_logs')->insert([
                         'user_id' => null, 'tenant_id' => $request->tenant_id, 'action' => 'domain.auto_registered',
@@ -99,13 +117,31 @@ class ProvisionPaidDomainOrder implements ShouldQueue
                     ]);
                 }
             });
+            \App\Services\Orders\FulfillmentService::markCompleted(
+                \App\Services\Orders\FulfillmentService::keyFor('domain_register', $this->orderId),
+                ['outcome' => 'registered', 'domain' => $request->domain, 'reference' => $reference]
+            );
         } catch (Throwable $exception) {
             report($exception);
             DB::table('remitova_domain_requests')->where('id', $request->id)->update([
                 'status' => 'failed', 'admin_note' => 'Automatic registrar action failed: '.Str::limit($exception->getMessage(), 1200),
                 'updated_at' => now(),
             ]);
+            $key = \App\Services\Orders\FulfillmentService::keyFor('domain_register', $this->orderId);
+            $delay = \App\Services\Orders\FulfillmentService::markFailed($key, $exception->getMessage());
+            if ($delay !== null) {
+                self::dispatch($this->orderId)->delay(now()->addSeconds($delay));
+            }
         }
+    }
+
+    public function failed(Throwable $exception): void
+    {
+        \App\Services\Orders\FulfillmentService::handleJobFailure(
+            \App\Services\Orders\FulfillmentService::keyFor('domain_register', $this->orderId),
+            $exception->getMessage(),
+            fn (int $delay) => self::dispatch($this->orderId)->delay(now()->addSeconds($delay)),
+        );
     }
 
     private function expiryDate(mixed $providerDate, int $years): string

@@ -33,6 +33,7 @@ class PortalController extends BaseController
         'invoices'=>['Invoices','Review invoice status, payment history and upcoming due dates.','ReceiptText'],
         'quotes'=>['Quotes','Turn project scope into a transparent, milestone-backed proposal.','FileCheck2'],
         'orders'=>['Orders','Follow service delivery from order to completion.','ShoppingBag'],
+        'downloads'=>['Downloads & Licenses','Your purchased digital products, license keys and signed downloads.','Download'],
         'support'=>['Support desk','Reach the right team and keep every update in context.','LifeBuoy'],
         'knowledgebase'=>['Knowledge base','Practical answers and guides for your team.','BookOpen'],
         'announcements'=>['Announcements','Service updates, product news and planned maintenance.','Megaphone'],
@@ -200,7 +201,7 @@ class PortalController extends BaseController
         $subtotal = round((float) $pricing->registration_price * $years, 2);
         $renewalAmount = round((float) $pricing->renewal_price * $years, 2);
         $tax = app(\App\Services\Remitova\BillingService::class)->quoteTax($subtotal, $this->currentCountryCode());
-        $orderNumber = 'ORD-DOM-'.strtoupper(Str::random(10));
+        $orderNumber = \App\Services\Orders\OrderNumber::next();
         $invoiceNumber = 'INV-DOM-'.strtoupper(Str::random(10));
         $instanceName = $domain.' domain registration';
         $periodStart = now()->toDateString();
@@ -245,6 +246,17 @@ class PortalController extends BaseController
                 'domain' => $domain, 'status' => 'pending', 'customer_note' => $data['customer_note'] ?? null,
                 'registrant_contact' => $registrantContact, 'created_at' => now(), 'updated_at' => now(),
             ]);
+            foreach ($lines as $line) {
+                DB::table('remitova_order_items')->insert([
+                    'order_id' => $orderId, 'service_instance_id' => $instanceId,
+                    'description' => mb_substr((string) $line['description'], 0, 191),
+                    'product_type' => str_contains(mb_strtolower((string) $line['description']), 'tax') ? 'tax' : 'domain',
+                    'quantity' => max(1, (int) ($line['quantity'] ?? 1)), 'unit_price' => (float) ($line['unit_price'] ?? 0),
+                    'amount' => (float) ($line['amount'] ?? 0), 'currency' => strtoupper((string) ($line['currency'] ?? $currency)),
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
+            \App\Services\Orders\OrderLifecycle::recordCreated($orderId, 'pending', 'customer', $userId, null, ['source' => 'storefront', 'type' => 'domain_registration', 'invoice' => $invoiceNumber]);
             DB::table('remitova_audit_logs')->insert([
                 'user_id' => $userId, 'tenant_id' => $tenantId, 'action' => 'domain.order_created',
                 'subject_type' => 'domain_request', 'subject_id' => $requestId, 'ip_address' => $request->ip(),
@@ -266,7 +278,7 @@ class PortalController extends BaseController
     public function show(string $section, ?string $page=null)
     {
         $protected=['admin','tenants','clients','reports','automation','modules','security'];
-        if(in_array($section,['orders','billing','invoices','quotes','profile'],true) && !auth()->check()) return redirect()->route('login');
+        if(in_array($section,['orders','billing','invoices','quotes','profile','downloads'],true) && !auth()->check()) return redirect()->route('login');
         if(in_array($section,$protected,true)){
             if(!auth()->check()) return redirect()->route('admin.login');
             abort_unless(auth()->user()->isAdmin(),403);
@@ -388,10 +400,20 @@ class PortalController extends BaseController
         $data['creditLedger']=collect();
         $data['transactions']=collect();
         $data['accountMetrics']=['open_balance'=>0,'open_balance_currency'=>null,'open_balance_multiple_currencies'=>false,'paid_this_month'=>0,'paid_this_month_currency'=>null,'paid_multiple_currencies'=>false,'active_orders'=>0,'credits'=>0];
-        if(auth()->check() && in_array($section,['orders','billing','invoices','quotes'],true)){
+        $data['orderHistories']=collect();
+        $data['entitlements']=collect();
+        if(auth()->check() && in_array($section,['orders','billing','invoices','quotes','downloads'],true)){
             $userId=auth()->id();
             $data['orders']=DB::table('remitova_orders')->where('user_id',$userId)->latest()->limit(50)->get();
             $data['invoices']=DB::table('remitova_invoices')->where('user_id',$userId)->latest()->limit(50)->get();
+            if($section==='orders' && $data['orders']->isNotEmpty() && DB::getSchemaBuilder()->hasTable('remitova_order_status_history')){
+                $data['orderHistories']=DB::table('remitova_order_status_history')
+                    ->whereIn('order_id',$data['orders']->pluck('id'))->orderBy('id')->get()->groupBy('order_id');
+            }
+            if($section==='downloads' && DB::getSchemaBuilder()->hasTable('remitova_entitlements')){
+                $data['entitlements']=DB::table('remitova_entitlements')->where('user_id',$userId)
+                    ->orderByDesc('granted_at')->orderByDesc('id')->limit(100)->get();
+            }
             $briefQuery=DB::table('remitova_project_briefs')->where('user_id',$userId);
             $tenantId=$this->currentTenantId();
             $tenantId ? $briefQuery->where('tenant_id',$tenantId) : $briefQuery->whereNull('tenant_id');
@@ -615,7 +637,7 @@ class PortalController extends BaseController
         $cycle=$package?->billing_cycle ?? ($service?->service_type==='recurring'?'monthly':'one_time');
         $countryCode=$this->currentCountryCode();
         $tax=app(\App\Services\Remitova\BillingService::class)->quoteTax($price,$countryCode);
-        $number='ORD-'.strtoupper(Str::random(10));
+        $number=\App\Services\Orders\OrderNumber::next();
         $instanceConfiguration['order_number'] = $number;
         $invoiceNumber='INV-'.strtoupper(Str::random(10));
         $recurring=BillingCycle::isRecurring($cycle);
@@ -650,6 +672,17 @@ class PortalController extends BaseController
                 'immutable_hash'=>hash('sha256',json_encode($lines)),'billing_period_start'=>$periodStart,
                 'billing_period_end'=>$periodEnd,'created_at'=>now(),'updated_at'=>now(),
             ]);
+            foreach($lines as $line){
+                DB::table('remitova_order_items')->insert([
+                    'order_id'=>$orderId,'service_instance_id'=>$instanceId,
+                    'description'=>mb_substr((string)$line['description'],0,191),
+                    'product_type'=>str_contains(mb_strtolower((string)$line['description']),'tax')?'tax':'service',
+                    'quantity'=>max(1,(int)($line['quantity']??1)),'unit_price'=>(float)($line['unit_price']??0),
+                    'amount'=>(float)($line['amount']??0),'currency'=>strtoupper((string)($line['currency']??$currency)),
+                    'created_at'=>now(),'updated_at'=>now(),
+                ]);
+            }
+            \App\Services\Orders\OrderLifecycle::recordCreated($orderId,'pending','customer',(int)auth()->id(),auth()->user()?->email,['source'=>'storefront','invoice'=>$invoiceNumber]);
             DB::table('remitova_audit_logs')->insert([
                 'user_id'=>auth()->id(),'tenant_id'=>$this->currentTenantId(),'action'=>'order.created',
                 'subject_type'=>'order','subject_id'=>$orderId,'ip_address'=>$request->ip(),
@@ -1179,6 +1212,48 @@ class PortalController extends BaseController
         $invoice = $billing->applyAccountCredit((int) auth()->id(), $id);
 
         return back()->with('success', 'Account credit applied to invoice '.$invoice->number.'.');
+    }
+
+    /** Stream a purchased digital product through an HMAC-signed, owner-scoped link. */
+    public function downloadEntitlementFile(Request $request, int $entitlement, string $token)
+    {
+        $user = $request->user();
+        abort_unless($user, 401);
+        $row = DB::table('remitova_entitlements')->where('id', $entitlement)->where('user_id', $user->id)->first();
+        abort_unless($row && $row->file_path && ! $row->revoked_at, 403, 'This download link is invalid or has been revoked.');
+        abort_unless(\App\Services\Orders\EntitlementService::verifyDownloadToken($row, $token), 403, 'This download link is invalid or has expired.');
+        if ($row->expires_at !== null && \Illuminate\Support\Carbon::parse($row->expires_at)->isPast()) {
+            abort(410, 'This download has expired.');
+        }
+
+        $relative = ltrim((string) $row->file_path, '/');
+        $candidates = array_filter([
+            storage_path('app/'.preg_replace('#^storage/#', '', $relative)),
+            public_path($relative),
+            storage_path('app/public/'.preg_replace('#^storage/#', '', $relative)),
+        ]);
+        $absolute = null;
+        foreach ($candidates as $candidate) {
+            if (is_file($candidate) && is_readable($candidate)) {
+                $absolute = $candidate;
+                break;
+            }
+        }
+        abort_unless($absolute !== null, 404, 'The purchased file is not available right now. Contact support if this persists.');
+
+        if (DB::getSchemaBuilder()->hasTable('remitova_audit_logs')) {
+            DB::table('remitova_audit_logs')->insert([
+                'user_id' => $user->id, 'tenant_id' => $row->tenant_id, 'action' => 'entitlement.downloaded',
+                'subject_type' => 'entitlement', 'subject_id' => (int) $row->id, 'ip_address' => $request->ip(),
+                'metadata' => json_encode(['order_id' => $row->order_id, 'file' => basename($absolute)]),
+                'created_at' => now(), 'updated_at' => now(),
+            ]);
+        }
+
+        return response()->download($absolute, basename($absolute), [
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, no-store',
+        ]);
     }
 
     public function downloadInvoicePdf(Request $request, int $id)
@@ -1746,7 +1821,7 @@ class PortalController extends BaseController
             'tenant'=>$tenant,'currency'=>$currency,'serviceCount'=>(int)DB::table('services')->count(),
             'navigation'=>[
                 'Workspace'=>[['label'=>'Overview','url'=>'/','icon'=>'LayoutDashboard'],['label'=>'Services','url'=>'/services','icon'=>'Layers'],['label'=>'Projects','url'=>'/projects','icon'=>'FolderKanban']],
-                'Manage'=>[['label'=>'Hosting','url'=>'/hosting','icon'=>'Server'],['label'=>'ISP billing','url'=>'/portal/isp','icon'=>'Wifi'],['label'=>'Domains','url'=>'/domains','icon'=>'Globe2'],['label'=>'Orders','url'=>'/orders','icon'=>'ShoppingBag'],['label'=>'Billing','url'=>'/billing','icon'=>'Wallet'],['label'=>'Support','url'=>'/support','icon'=>'LifeBuoy']],
+                'Manage'=>[['label'=>'Hosting','url'=>'/hosting','icon'=>'Server'],['label'=>'ISP billing','url'=>'/portal/isp','icon'=>'Wifi'],['label'=>'Domains','url'=>'/domains','icon'=>'Globe2'],['label'=>'Orders','url'=>'/orders','icon'=>'ShoppingBag'],['label'=>'Downloads','url'=>'/portal/downloads','icon'=>'Download'],['label'=>'Billing','url'=>'/billing','icon'=>'Wallet'],['label'=>'Support','url'=>'/support','icon'=>'LifeBuoy']],
                 'Grow'=>[['label'=>'SEO intelligence','url'=>'/seo','icon'=>'ChartNoAxesCombined'],['label'=>'Social growth','url'=>'/smm','icon'=>'Share2'],['label'=>'Uptime monitoring','url'=>'/monitoring','icon'=>'MonitorCheck'],['label'=>'AI workspace','url'=>'/ai','icon'=>'Sparkles']],
                 'Platform'=>[['label'=>'Integrations','url'=>'/integrations','icon'=>'Blocks'],['label'=>'Admin operations','url'=>'/admin/remitova','icon'=>'ShieldCheck']],
             ],

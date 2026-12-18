@@ -944,6 +944,9 @@ class RemitovaSeeder extends Seeder
             'Consulting & training'=>['IT strategy consulting','digital transformation','staff security training','cloud certification preparation'],
             'Compliance'=>['GDPR readiness','HIPAA readiness','ISO 27001 preparation','PCI-DSS readiness','Kenya Data Protection Act advisory','SOC 2 preparation'],
             'Data & analytics'=>['data warehouse design','BI dashboards','analytics implementation','data pipeline engineering'],
+            // Digital Services Catalog groups required by docs/REMITOVA_PLATFORM_EXPANSION.md (Part 1)
+            'Digital products'=>['website templates','UI kit downloads','e-book guides','stock icon packs','starter kit bundles','automation blueprints'],
+            'Reseller programs'=>['reseller hosting program','white-label agency program','ISP reseller software','domain reseller credits','marketplace seller enrollment','affiliate partner program'],
         ];
         $now=now();$categoryIds=[];
         $legacyCategoryNames = ['automotive','automotive services','cars','car listings','vehicles','vehicle services','dealers','dealerships','showrooms','auctions','rentals','mechanics','spare parts','vehicle inspections'];

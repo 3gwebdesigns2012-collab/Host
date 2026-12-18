@@ -14,7 +14,7 @@ use App\Http\Controllers\SeoFreeToolsController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/portal',[PortalController::class,'clientDashboard'])->middleware('auth')->name('remitova.dashboard');
-foreach(['services','packages','hosting','isp','domains','billing','invoices','quotes','orders','support','announcements','seo','smm','monitoring','ai','integrations','developers','projects'] as $portalSection){
+foreach(['services','packages','hosting','isp','domains','billing','invoices','quotes','orders','downloads','support','announcements','seo','smm','monitoring','ai','integrations','developers','projects'] as $portalSection){
     Route::get('/portal/'.$portalSection,[PortalController::class,'show'])->defaults('section',$portalSection)->middleware('auth')->name('remitova.portal.'.$portalSection);
 }
 Route::redirect('/portal/knowledgebase', '/knowledgebase')->name('remitova.portal.knowledgebase');
@@ -26,6 +26,7 @@ Route::post('/projects/briefs/{id}/decision',[PortalController::class,'respondTo
 Route::post('/orders',[PortalController::class,'submitOrder'])->middleware(['auth','throttle:8,1'])->name('remitova.order-create');
 Route::post('/invoices/{id}/pay',[PortalController::class,'payInvoice'])->whereNumber('id')->middleware(['auth','throttle:6,1'])->name('remitova.invoice-pay');
 Route::get('/portal/invoices/{id}/pdf',[PortalController::class,'downloadInvoicePdf'])->whereNumber('id')->middleware(['auth','throttle:10,1'])->name('remitova.invoice-pdf');
+Route::get('/portal/downloads/{entitlement}/file/{token}',[PortalController::class,'downloadEntitlementFile'])->whereNumber('entitlement')->middleware(['auth','throttle:30,1'])->name('remitova.entitlement.download');
 Route::post('/invoices/{id}/apply-credit',[PortalController::class,'applyInvoiceCredit'])->whereNumber('id')->middleware(['auth','throttle:6,1'])->name('remitova.invoice-credit');
 Route::post('/domains/search',[PortalController::class,'searchDomain'])->middleware('throttle:10,1')->name('remitova.domain-search');
 Route::post('/domains/request',[PortalController::class,'requestDomain'])->middleware(['auth','throttle:6,1'])->name('remitova.domain-request');
@@ -45,6 +46,7 @@ Route::get('/admin/remitova',[PortalController::class,'show'])->defaults('sectio
 
 Route::get('/admin/remitova/catalog',[RemitovaCatalogController::class,'index'])->middleware(['auth','role:admin'])->name('admin.remitova.catalog');
 Route::get('/admin/remitova/isp',[IspPurchaseController::class,'adminIndex'])->middleware(['auth','role:admin'])->name('admin.remitova.isp');
+Route::post('/admin/remitova/isp/settings',[IspPurchaseController::class,'saveIntegration'])->middleware(['auth','role:admin','throttle:10,1'])->name('admin.remitova.isp.settings');
 Route::get('/admin/remitova/isp/console',[IspAdminBridgeController::class,'launch'])->middleware(['auth','role:admin','throttle:30,1'])->name('admin.remitova.isp.console');
 Route::post('/portal/isp/workspace',[IspAdminBridgeController::class,'launchReseller'])->middleware(['auth','throttle:30,1'])->name('remitova.isp.workspace');
 Route::post('/admin/remitova/isp/packages',[IspPurchaseController::class,'savePackage'])->middleware(['auth','role:admin','throttle:20,1'])->name('admin.remitova.isp.packages.store');
@@ -56,6 +58,8 @@ Route::post('/portal/isp/subscribe',[IspPurchaseController::class,'checkout'])->
 Route::post('/portal/isp/access/{reference}',[IspAccessController::class,'sessionToken'])->middleware(['auth','throttle:10,1'])->where('reference','[A-Za-z0-9-]+')->name('remitova.isp.access');
 Route::get('/admin/remitova/operations/projects/export',[RemitovaOperationsController::class,'exportProjectBriefs'])->middleware(['auth','role:admin','throttle:10,1'])->name('admin.remitova.operations.projects.export');
 Route::get('/admin/remitova/operations',[RemitovaOperationsController::class,'index'])->middleware(['auth','role:admin'])->name('admin.remitova.operations');
+Route::get('/admin/remitova/orders',[App\Http\Controllers\Admin\AdminOrderFlowController::class,'index'])->middleware(['auth','role:admin'])->name('admin.remitova.orders');
+Route::post('/admin/remitova/orders/fulfillments/{id}/retry',[App\Http\Controllers\Admin\AdminOrderFlowController::class,'retryFulfillment'])->whereNumber('id')->middleware(['auth','role:admin','throttle:30,1'])->name('admin.remitova.orders.fulfillments.retry');
 Route::get('/admin/remitova/seo-services',[SeoResaleController::class,'index'])->middleware(['auth','role:admin'])->name('admin.remitova.seo-services');
 Route::post('/admin/remitova/seo-services/products',[SeoResaleController::class,'saveProduct'])->middleware(['auth','role:admin'])->name('admin.remitova.seo-services.products.store');
 Route::patch('/admin/remitova/seo-services/products/{id}',[SeoResaleController::class,'saveProduct'])->whereNumber('id')->middleware(['auth','role:admin'])->name('admin.remitova.seo-services.products.update');

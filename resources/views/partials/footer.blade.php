@@ -2,8 +2,32 @@
     $footerBrand=\App\Support\BrandingConfig::site();
     $footerItems=\App\Models\NavigationMenuItem::forLocation('footer',auth()->user());
     $footerGroups=$footerItems->groupBy('group_label');
+    // TLD-aware decorative wave: Kenya-flag colours on .co.ke hosts, brand colours elsewhere.
+    // Admin override: brand.footer_wave = 'kenya' | 'general' | '' (auto).
+    $waveMode=(string)\App\Models\Setting::getValue('brand.footer_wave','');
+    $waveHost=strtolower((string)(parse_url((string)config('app.url'),PHP_URL_HOST)?:request()->getHost()));
+    $waveCountry=strtolower((string)($footerBrand['country_name']??''));
+    $waveIsKenya=$waveMode==='kenya'||($waveMode!==''?false:(str_ends_with($waveHost,'.co.ke')||str_contains($waveHost,'.ke.')||str_contains($waveHost,'kenya')||str_contains($waveCountry,'kenya')));
+    // Five parallel sine ribbons (same amplitude/phase) flow left→right across the full width.
+    $waveTop=function(int $y):string{return 'M0,'.$y.' q180,-22 360,0 t360,0 t360,0 t360,0';};
+    $waveBottom=function(int $y):string{return 'q-180,22 -360,0 t-360,0 t-360,0 t-360,0';};
+    $waveRibbon=function(int $top,int $bottom)use($waveTop,$waveBottom):string{
+        return $waveTop($top).' L1440,'.$bottom.' '.$waveBottom($bottom).' Z';
+    };
+    $waveBands=$waveIsKenya
+        ? [[16,28,'#000000'],[28,34,'#ffffff'],[34,46,'#bb0000'],[46,52,'#ffffff'],[52,64,'#006600']]
+        : [[16,28,'#211d4c'],[28,34,'#ffffff'],[34,46,'#08b7b9'],[46,52,'#ffffff'],[52,64,'#b5d63d']];
 @endphp
 <footer class="w-full bg-[#0b1325] text-slate-300 no-print">
+    {{-- Decorative wave header — Kenya flag colours when served from .co.ke, brand colours otherwise --}}
+    <div class="kad-full" aria-hidden="true">
+        <svg class="block h-12 w-full md:h-16" viewBox="0 0 1440 64" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg" role="presentation">
+            <rect width="1440" height="64" fill="#0b1325"/>
+            @foreach($waveBands as [$waveTopY,$waveBottomY,$waveColour])
+                <path d="{{ $waveRibbon($waveTopY,$waveBottomY) }}" fill="{{ $waveColour }}"/>
+            @endforeach
+        </svg>
+    </div>
     {{-- Row 1 — brand + link directory (Company + four service groups) --}}
     <div class="kad-full pt-10 md:pt-14 pb-8"><div class="mx-auto grid max-w-7xl gap-8 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <div><a href="/" class="inline-flex items-center">@include('partials.logo',['variant'=>'dark'])</a><p class="mt-4 max-w-xs text-xs leading-5 text-slate-400">{{ $footerBrand['about_short'] }}</p><div class="mt-4 text-[10px] font-bold uppercase tracking-[.15em] text-emerald-300">{{ $footerBrand['tagline'] }}</div>@if(collect($footerBrand['socials']??[])->filter()->isNotEmpty())<nav aria-label="Social channels" class="mt-4 flex flex-wrap gap-3 text-xs">@foreach(($footerBrand['socials']??[]) as $network=>$url)@if($url && in_array(parse_url($url, PHP_URL_SCHEME), ['http','https'], true))<a href="{{ $url }}" target="_blank" rel="noopener noreferrer" class="capitalize hover:text-white">{{ $network }}</a>@endif @endforeach</nav>@endif</div>

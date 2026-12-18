@@ -21,14 +21,19 @@ final class IspPurchaseController extends Controller
         $ready = false;
         $plans = collect();
         $packages = collect();
+        $errorMessage = null;
+        $client = app(\App\Services\Remitova\RemitovaIspClient::class);
         try {
-            $catalog = app(\App\Services\Remitova\RemitovaIspClient::class)->catalog();
+            $catalog = $client->catalog();
             $remote = (array) ($catalog['data'] ?? []);
             $plans = collect($remote['plans'] ?? [])->map(fn ($row) => (object) $row);
             $packages = collect($remote['packages'] ?? [])->map(fn ($row) => (object) $row);
             $ready = true;
         } catch (\Throwable $exception) {
             report($exception);
+            $errorMessage = $exception instanceof \RuntimeException
+                ? $exception->getMessage()
+                : 'The ISP service is temporarily unavailable. Retry safely; payment state has not been changed.';
         }
 
         return view('admin.remitova.isp', [
@@ -37,7 +42,34 @@ final class IspPurchaseController extends Controller
             'paymentMethods' => $this->gateways->activeGateways('KES'),
             'centralWorkspaceReady' => $ready,
             'customerPackagesReady' => $ready,
+            'ispBaseUrl' => $client->baseUrl(),
+            'ispConfigured' => $client->isConfigured(),
+            'ispErrorMessage' => $errorMessage,
         ]);
+    }
+
+    /**
+     * Persist runtime ISP integration settings (DB-backed, secret encrypted) so the
+     * control centre can be connected from the admin UI without editing .env.
+     */
+    public function saveIntegration(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'base_url' => 'required|url|max:300',
+            'shared_secret' => 'required|string|min:32|max:500',
+        ]);
+        $base = rtrim($data['base_url'], '/');
+        if (! str_starts_with($base, 'https://') && ! app()->environment(['local', 'testing'])) {
+            return back()->withInput()->withErrors(['base_url' => 'The ISP integration endpoint must use HTTPS.']);
+        }
+
+        \App\Models\Setting::setValue('isp.base_url', $base, 'integration', 'string', false,
+            'ISP base URL', 'Base URL of the independently deployed ISP platform (usually https://your-domain/isp).');
+        \App\Models\Setting::setValue('isp.shared_secret', $data['shared_secret'], 'integration', 'string', true,
+            'ISP shared secret', 'Must exactly match REMITOVA_ISP_SHARED_SECRET in the ISP app .env.');
+
+        return redirect()->route('admin.remitova.isp')->with('success',
+            'ISP integration saved. The control centre reconnected using the new settings.');
     }
 
     /** Preserve the existing ISP end-customer internet package catalogue. */

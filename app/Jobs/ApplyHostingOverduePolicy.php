@@ -52,6 +52,10 @@ class ApplyHostingOverduePolicy implements ShouldQueue
                     'suspended_at' => now(), 'updated_at' => now(),
                 ]);
                 $this->audit($instance, $server, 'hosting.suspended_overdue');
+                if ($instance->order_id) {
+                    \App\Services\Orders\OrderLifecycle::tryTransition((int) $instance->order_id, 'suspended', 'cron', null,
+                        'Service suspended: invoice past the suspension grace period', ['service_instance_id' => $instance->id]);
+                }
                 $instance->status = 'suspended';
                 $instance->suspension_source = 'remitova_overdue';
                 $instance->suspended_at = now();
@@ -64,6 +68,10 @@ class ApplyHostingOverduePolicy implements ShouldQueue
                         'status' => 'active', 'suspension_source' => null, 'suspended_at' => null, 'updated_at' => now(),
                     ]);
                     $this->audit($instance, $server, 'hosting.restored_after_payment');
+                    if ($instance->order_id) {
+                        \App\Services\Orders\OrderLifecycle::tryTransition((int) $instance->order_id, 'active', 'cron', null,
+                            'Service restored after invoice payment', ['service_instance_id' => $instance->id]);
+                    }
                     return;
                 }
 
@@ -76,7 +84,12 @@ class ApplyHostingOverduePolicy implements ShouldQueue
                         'status' => 'terminated', 'suspension_source' => null, 'suspended_at' => null,
                         'credential_ciphertext' => null, 'credentials_viewed_at' => null, 'updated_at' => now(),
                     ]);
-                    if ($instance->order_id) DB::table('remitova_orders')->where('id', $instance->order_id)->update(['status' => 'cancelled', 'updated_at' => now()]);
+                    if ($instance->order_id) {
+                        if (! \App\Services\Orders\OrderLifecycle::tryTransition((int) $instance->order_id, 'terminated', 'cron', null,
+                            'Service terminated after the full overdue grace period', ['service_instance_id' => $instance->id])) {
+                            DB::table('remitova_orders')->where('id', $instance->order_id)->whereNotIn('status', ['refunded'])->update(['status' => 'cancelled', 'updated_at' => now()]);
+                        }
+                    }
                     $this->audit($instance, $server, 'hosting.terminated_overdue');
                 }
             }

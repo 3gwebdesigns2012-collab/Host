@@ -59,6 +59,23 @@ Landed in this branch (feature-tested in CI; unverified provider behaviour stays
 
 Still open (tracked, not claimed): named-registrar adapters, Plesk/DirectAdmin, Hostinger hPanel SSO/usage/lifecycle (read-only order adapter today), SMM vendor dispatch, paid SEO data products, AI/GitHub/monitoring end-to-end products, and live sandbox certification of every adapter.
 
+## Delivery status — 2026-12-17 order flow, catalog & brand session
+
+| Item | Status |
+|---|---|
+| Order tables (doc Part 3/8) | **Landed.** `remitova_order_items` (backfilled from immutable invoice lines; written at creation on all four order entry points), `remitova_order_status_history`, `remitova_order_fulfillments`, `remitova_entitlements`; `remitova_orders` gains `paid_at` / `activated_at` / `cancelled_at` / `source` + status index. |
+| Order state machine (doc Part 7) | **Landed.** `App\Services\Orders\OrderLifecycle`: 12 doc statuses (`processing` = provisioning alias kept for existing flows), validated transition map, terminal `cancelled/refunded/terminated`; every hop atomically writes history **and** `remitova_audit_logs` with actor_type/id/label, reason, metadata, timestamp. Wired at creation (storefront, domain, API, action-API), payment capture (`pending → paid → processing`), provisioning success (`→ active`), overdue policy (`→ suspended / active / terminated`). |
+| Order numbers | **Landed.** `OrderNumber::next()` → `ORD-YYYY-NNNNNN` (unique, lock-guarded, collision-retried) at every creation site. |
+| Fulfillment queue (doc Part 5) | **Landed.** Ledger rows with unique idempotency keys (`hosting_provision:order:{id}`, `domain_register:order:{id}`), backoff **1m/5m/30m/2h/12h**, dead-letter after 5 attempts (+ audit event), `remitova:fulfillments-retry` every-minute scheduler, admin **Retry now** on dead letters (`/admin/remitova/orders`). Job `failed()` handlers re-dispatch on the backoff schedule. |
+| Post-payment visibility (doc Part 9) | **Landed.** Client My Orders gains per-order status-history timeline; `/portal/downloads` lists entitlements with signed, owner-scoped, day-bound download links; invoices/transactions/services/domains/reseller pages pre-existing. |
+| Customer-scoped API (doc 6.5) | **Landed.** Action API commands `GetOrders`, `GetOrder`, `GetInvoice`, `GetClientsProducts`, `GetDomains`, `GetEntitlements` — `clientid` required, cross-client reads rejected (feature-tested). |
+| Admin order centre | **Landed.** `/admin/remitova/orders`: status chips + search, order detail (line items, invoices, fulfillment ledger, full history), dead-letter panel with manual retry, sidebar entry. Audit viewer pre-existing (`/admin/audit-log`). |
+| Digital product delivery (doc Part 11) | **Landed (engine).** Paid orders carrying a `download_path` line item issue idempotent entitlements (license key auto-generated for license types); consume/revoke/refund-revocation + signed download streaming with audit events. Storefront digital-product packaging ships via `Digital products` catalog group. |
+| Catalog taxonomy (doc Part 1) | **Landed.** `RemitovaSeeder` taxonomy now covers all 10 sale groups (hosting, domains, security, email, AI, digital products, marketing, developer, business, reseller programs) as editable categories × offerings × price tiers — combinatorial packaging for 2,000+ SKU rows without fake vendor claims. |
+| ISP control centre wiring | **Landed.** `RemitovaIspClient` resolves base URL/secret from runtime admin settings (secret encrypted) with `.env` fallback and same-host `/isp` default; the ISP admin page shows a **Connect the ISP platform** form so a fresh install wires itself without .env edits. |
+| Brand wave + logo | **Landed.** Footer decorative wave is TLD-aware: Kenya flag colours (black/white/red/white/green) on `.co.ke`, brand colours elsewhere; redesigned RemitOva mark replaces the light/dark PNG logos, wordmark SVG and favicon in place (header, footer, watermark, og and email paths unchanged). |
+| Retention/backup (doc Part 15) | **Documented practice.** History/audit/transaction/entitlement rows are append-only; DB backups remain the host-level responsibility — see `DEPLOYMENT.md` backup step; no automated purge runs against financial or audit tables. |
+
 ## Integration and release gates
 
 - No unsupported named panel, registrar, payment, SEO or SMM adapter is represented as live.

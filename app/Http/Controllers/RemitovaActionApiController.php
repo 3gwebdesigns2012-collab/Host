@@ -23,8 +23,12 @@ use Illuminate\Support\Str;
  * rotated from Admin → Settings. Optional IP allowlist: `api.action_ip_allowlist`.
  *
  * Supported commands (WHMCS parity ledger — docs/WHMCS_PARITY_ROADMAP.md):
- *   GetClients, GetClientsDetails, GetInvoices, GetTransactions,
+ *   GetClients, GetClientsDetails, GetInvoices, GetInvoice, GetTransactions,
+ *   GetOrders, GetOrder, GetClientsProducts, GetDomains, GetEntitlements,
  *   AddOrder, OpenTicket, SendEmail.
+ *   The six read commands GetOrders/GetOrder/GetInvoice/GetClientsProducts/
+ *   GetDomains/GetEntitlements are customer-scoped: `clientid` is required and
+ *   only that client's records are ever returned.
  *
  * Responses always use `{"result":"success"|"error", ...}` like localAPI.
  */
@@ -61,7 +65,13 @@ class RemitovaActionApiController extends Controller
             'GetClients' => $this->getClients($request),
             'GetClientsDetails' => $this->getClientsDetails($request),
             'GetInvoices' => $this->getInvoices($request),
+            'GetInvoice' => $this->getInvoice($request),
             'GetTransactions' => $this->getTransactions($request),
+            'GetOrders' => $this->getOrders($request),
+            'GetOrder' => $this->getOrder($request),
+            'GetClientsProducts' => $this->getClientsProducts($request),
+            'GetDomains' => $this->getDomains($request),
+            'GetEntitlements' => $this->getEntitlements($request),
             'AddOrder' => $this->addOrder($request),
             'OpenTicket' => $this->openTicket($request),
             'SendEmail' => $this->sendEmail($request),
@@ -180,6 +190,263 @@ class RemitovaActionApiController extends Controller
         ]);
     }
 
+    /** Customer-scoped order list: only the requested client's orders are returned. */
+    private function getOrders(Request $request): JsonResponse
+    {
+        $clientId = (int) $request->input('clientid', 0);
+        if ($clientId <= 0 || User::query()->find($clientId) === null) {
+            return $this->error('Missing or invalid Parameters: clientid required', 'missingparams');
+        }
+        $query = DB::table('remitova_orders')->where('user_id', $clientId)->orderByDesc('id');
+        if ($request->filled('status')) {
+            $query->where('status', (string) $request->input('status'));
+        }
+        $orders = $query->skip(max(0, (int) $request->input('start', 0)))
+            ->take($this->limit($request))
+            ->get();
+
+        $histories = DB::getSchemaBuilder()->hasTable('remitova_order_status_history')
+            ? DB::table('remitova_order_status_history')->whereIn('order_id', $orders->pluck('id'))->orderBy('id')->get()->groupBy('order_id')
+            : collect();
+
+        return $this->success([
+            'totalresults' => $orders->count(),
+            'orders' => $orders->map(fn ($order) => [
+                'orderid' => (int) $order->id,
+                'ordernumber' => $order->number,
+                'clientid' => (int) $order->user_id,
+                'status' => $order->status,
+                'source' => $order->source ?? null,
+                'subtotal' => (float) $order->subtotal,
+                'tax' => (float) $order->tax_total,
+                'total' => (float) $order->total,
+                'currency' => $order->currency,
+                'date' => (string) $order->created_at,
+                'paid_at' => $order->paid_at ?? null,
+                'activated_at' => $order->activated_at ?? null,
+                'cancelled_at' => $order->cancelled_at ?? null,
+                'statushistory' => ($histories[$order->id] ?? collect())->map(fn ($hop) => [
+                    'from' => $hop->from_status,
+                    'to' => $hop->to_status,
+                    'actor_type' => $hop->actor_type,
+                    'reason' => $hop->reason,
+                    'created_at' => (string) $hop->created_at,
+                ])->values()->all(),
+            ])->values()->all(),
+        ]);
+    }
+
+    /** Customer-scoped single order with line items and full status history. */
+    private function getOrder(Request $request): JsonResponse
+    {
+        $clientId = (int) $request->input('clientid', 0);
+        $orderId = (int) $request->input('orderid', 0);
+        if ($clientId <= 0 || $orderId <= 0) {
+            return $this->error('Missing Parameters: clientid and orderid required', 'missingparams');
+        }
+        $order = DB::table('remitova_orders')->where('id', $orderId)->where('user_id', $clientId)->first();
+        if (! $order) {
+            return $this->error('Order Not Found', 'missingparams');
+        }
+        $items = DB::getSchemaBuilder()->hasTable('remitova_order_items')
+            ? DB::table('remitova_order_items')->where('order_id', $order->id)->orderBy('id')->get()
+            : collect();
+        $history = DB::getSchemaBuilder()->hasTable('remitova_order_status_history')
+            ? DB::table('remitova_order_status_history')->where('order_id', $order->id)->orderBy('id')->get()
+            : collect();
+        $invoices = DB::table('remitova_invoices')->where('order_id', $order->id)->get(['id', 'number', 'status', 'total', 'amount_paid', 'currency', 'due_at']);
+        $fulfillments = DB::getSchemaBuilder()->hasTable('remitova_order_fulfillments')
+            ? DB::table('remitova_order_fulfillments')->where('order_id', $order->id)->get(['id', 'type', 'status', 'attempts', 'next_retry_at', 'last_error'])
+            : collect();
+
+        return $this->success([
+            'orderid' => (int) $order->id,
+            'ordernumber' => $order->number,
+            'clientid' => (int) $order->user_id,
+            'status' => $order->status,
+            'source' => $order->source ?? null,
+            'subtotal' => (float) $order->subtotal,
+            'tax' => (float) $order->tax_total,
+            'total' => (float) $order->total,
+            'currency' => $order->currency,
+            'date' => (string) $order->created_at,
+            'paid_at' => $order->paid_at ?? null,
+            'activated_at' => $order->activated_at ?? null,
+            'items' => $items->map(fn ($item) => [
+                'description' => $item->description,
+                'product_type' => $item->product_type,
+                'quantity' => (int) $item->quantity,
+                'unit_price' => (float) $item->unit_price,
+                'amount' => (float) $item->amount,
+                'currency' => $item->currency,
+            ])->values()->all(),
+            'invoices' => $invoices->map(fn ($inv) => [
+                'invoiceid' => (int) $inv->id,
+                'invoicenum' => $inv->number,
+                'status' => $inv->status,
+                'total' => (float) $inv->total,
+                'amountpaid' => (float) $inv->amount_paid,
+                'currency' => $inv->currency,
+                'duedate' => $inv->due_at,
+            ])->values()->all(),
+            'fulfillments' => $fulfillments->map(fn ($ful) => [
+                'id' => (int) $ful->id,
+                'type' => $ful->type,
+                'status' => $ful->status,
+                'attempts' => (int) $ful->attempts,
+                'next_retry_at' => $ful->next_retry_at,
+                'last_error' => $ful->last_error,
+            ])->values()->all(),
+            'statushistory' => $history->map(fn ($hop) => [
+                'from' => $hop->from_status,
+                'to' => $hop->to_status,
+                'actor_type' => $hop->actor_type,
+                'actor_label' => $hop->actor_label,
+                'reason' => $hop->reason,
+                'created_at' => (string) $hop->created_at,
+            ])->values()->all(),
+        ]);
+    }
+
+    /** Customer-scoped single invoice including its immutable lines. */
+    private function getInvoice(Request $request): JsonResponse
+    {
+        $clientId = (int) $request->input('clientid', 0);
+        $invoiceId = (int) $request->input('invoiceid', 0);
+        if ($clientId <= 0 || $invoiceId <= 0) {
+            return $this->error('Missing Parameters: clientid and invoiceid required', 'missingparams');
+        }
+        $invoice = DB::table('remitova_invoices')->where('id', $invoiceId)->where('user_id', $clientId)->first();
+        if (! $invoice) {
+            return $this->error('Invoice Not Found', 'missingparams');
+        }
+        $transactions = DB::table('remitova_transactions')->where('invoice_id', $invoice->id)
+            ->where('user_id', $clientId)->get();
+
+        return $this->success([
+            'invoiceid' => (int) $invoice->id,
+            'invoicenum' => $invoice->number,
+            'clientid' => (int) $invoice->user_id,
+            'orderid' => $invoice->order_id !== null ? (int) $invoice->order_id : null,
+            'status' => $invoice->status,
+            'date' => $invoice->issued_at,
+            'duedate' => $invoice->due_at,
+            'subtotal' => (float) $invoice->subtotal,
+            'tax' => (float) $invoice->tax_total,
+            'total' => (float) $invoice->total,
+            'amountpaid' => (float) $invoice->amount_paid,
+            'currency' => $invoice->currency,
+            'lines' => json_decode((string) $invoice->lines, true) ?: [],
+            'transactions' => $transactions->map(fn ($tx) => [
+                'id' => (int) $tx->id,
+                'gateway' => $tx->gateway,
+                'gateway_reference' => $tx->gateway_reference,
+                'amount' => (float) $tx->amount,
+                'currency' => $tx->currency,
+                'status' => $tx->status,
+                'date' => (string) $tx->created_at,
+            ])->values()->all(),
+        ]);
+    }
+
+    /** Customer-scoped service products (WHMCS GetClientsProducts parity). */
+    private function getClientsProducts(Request $request): JsonResponse
+    {
+        $clientId = (int) $request->input('clientid', 0);
+        if ($clientId <= 0 || User::query()->find($clientId) === null) {
+            return $this->error('Missing or invalid Parameters: clientid required', 'missingparams');
+        }
+        $query = DB::table('remitova_service_instances')
+            ->leftJoin('remitova_servers', 'remitova_servers.id', '=', 'remitova_service_instances.server_id')
+            ->where('remitova_service_instances.user_id', $clientId)
+            ->select('remitova_service_instances.*', 'remitova_servers.module as server_module', 'remitova_servers.name as server_name')
+            ->orderByDesc('remitova_service_instances.id');
+        if ($request->filled('status')) {
+            $query->where('remitova_service_instances.status', (string) $request->input('status'));
+        }
+        $products = $query->skip(max(0, (int) $request->input('start', 0)))->take($this->limit($request))->get();
+
+        return $this->success([
+            'totalresults' => $products->count(),
+            'products' => $products->map(fn ($product) => [
+                'serviceid' => (int) $product->id,
+                'orderid' => $product->order_id !== null ? (int) $product->order_id : null,
+                'clientid' => (int) $product->user_id,
+                'name' => $product->name,
+                'domain' => $product->domain,
+                'status' => $product->status,
+                'billing_cycle' => $product->billing_cycle,
+                'amount' => (float) $product->amount,
+                'currency' => $product->currency,
+                'next_due_at' => $product->next_due_at,
+                'server_module' => $product->server_module,
+                'server_name' => $product->server_name,
+            ])->values()->all(),
+        ]);
+    }
+
+    /** Customer-scoped domain portfolio. */
+    private function getDomains(Request $request): JsonResponse
+    {
+        $clientId = (int) $request->input('clientid', 0);
+        if ($clientId <= 0 || User::query()->find($clientId) === null) {
+            return $this->error('Missing or invalid Parameters: clientid required', 'missingparams');
+        }
+        $query = DB::table('remitova_domains')->where('user_id', $clientId)->orderByDesc('id');
+        if ($request->filled('domain')) {
+            $query->where('domain', strtolower((string) $request->input('domain')));
+        }
+        $domains = $query->skip(max(0, (int) $request->input('start', 0)))->take($this->limit($request))->get();
+
+        return $this->success([
+            'totalresults' => $domains->count(),
+            'domains' => $domains->map(fn ($domain) => [
+                'domain' => $domain->domain,
+                'orderid' => $domain->order_id !== null ? (int) $domain->order_id : null,
+                'registrar' => $domain->registrar,
+                'status' => $domain->status,
+                'registered_at' => $domain->registered_at,
+                'expires_at' => $domain->expires_at,
+                'auto_renew' => (bool) $domain->auto_renew,
+                'locked' => (bool) $domain->locked,
+            ])->values()->all(),
+        ]);
+    }
+
+    /** Customer-scoped digital entitlements (downloads, licenses, credits). */
+    private function getEntitlements(Request $request): JsonResponse
+    {
+        $clientId = (int) $request->input('clientid', 0);
+        if ($clientId <= 0 || User::query()->find($clientId) === null) {
+            return $this->error('Missing or invalid Parameters: clientid required', 'missingparams');
+        }
+        if (! DB::getSchemaBuilder()->hasTable('remitova_entitlements')) {
+            return $this->success(['totalresults' => 0, 'entitlements' => []]);
+        }
+        $query = DB::table('remitova_entitlements')->where('user_id', $clientId)->orderByDesc('id');
+        if ($request->filled('type')) {
+            $query->where('type', (string) $request->input('type'));
+        }
+        $entitlements = $query->skip(max(0, (int) $request->input('start', 0)))->take($this->limit($request))->get();
+
+        return $this->success([
+            'totalresults' => $entitlements->count(),
+            'entitlements' => $entitlements->map(fn ($ent) => [
+                'id' => (int) $ent->id,
+                'type' => $ent->type,
+                'name' => $ent->name,
+                'licensekey' => $ent->license_key,
+                'orderid' => $ent->order_id !== null ? (int) $ent->order_id : null,
+                'quantity' => (float) $ent->quantity,
+                'used' => (float) $ent->used_quantity,
+                'unlimited' => (bool) $ent->unlimited,
+                'expires_at' => $ent->expires_at,
+                'revoked' => $ent->revoked_at !== null,
+                'granted_at' => $ent->granted_at,
+            ])->values()->all(),
+        ]);
+    }
+
     private function getTransactions(Request $request): JsonResponse
     {
         $query = DB::table('remitova_transactions')->orderByDesc('id');
@@ -259,7 +526,7 @@ class RemitovaActionApiController extends Controller
             'serviceid' => $serviceId,
         ]));
 
-        $number = 'ORD'.now()->format('YmdHis').Str::upper(Str::random(4));
+        $number = \App\Services\Orders\OrderNumber::next();
         $orderId = DB::table('remitova_orders')->insertGetId([
             'number' => $number,
             'user_id' => $userId,
@@ -278,6 +545,20 @@ class RemitovaActionApiController extends Controller
             'created_at' => now(),
             'updated_at' => now(),
         ]);
+        DB::table('remitova_order_items')->insert([
+            'order_id' => $orderId,
+            'description' => $packageId !== null
+                ? (string) DB::table('service_packages')->where('id', $packageId)->value('name')
+                : ((string) DB::table('services')->where('id', $serviceId)->value('name') ?: 'Service order'),
+            'product_type' => 'service',
+            'quantity' => 1,
+            'unit_price' => $price,
+            'amount' => $price,
+            'currency' => $currency,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        \App\Services\Orders\OrderLifecycle::recordCreated($orderId, 'pending', 'customer', $userId, $user->email, ['source' => 'action_api']);
 
         return $this->success([
             'orderid' => (int) $orderId,

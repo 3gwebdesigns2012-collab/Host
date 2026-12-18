@@ -11,7 +11,24 @@
         @if(session('success'))<div class="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-900">{{ session('success') }}</div>@endif
         @if(session('error'))<div class="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-900">{{ session('error') }}</div>@endif
         @if(!$centralWorkspaceReady)
-            <div class="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">The central ISP tables/workspace are not ready. Apply the ISP module migrations and seed the central workspace, then reload this page.</div>
+            <div class="rounded-xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+                <strong>The ISP platform is not reachable yet.</strong>
+                <p class="mt-1 text-xs leading-5">The control centre talks to the independently deployed ISP app over a signed service boundary (default mount: <code>{{ $ispBaseUrl }}</code>). Paste the ISP app URL and its shared secret below to connect — no .env editing required.</p>
+                @if($ispErrorMessage)<p class="mt-2 rounded-lg bg-white/70 px-3 py-2 text-[11px] font-semibold">Reason: {{ $ispErrorMessage }}</p>@endif
+            </div>
+            <section class="mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
+                <h2 class="text-base font-extrabold text-slate-950">Connect the ISP platform</h2>
+                <p class="mt-1 text-xs leading-5 text-slate-500">The shared secret must exactly match <code>REMITOVA_ISP_SHARED_SECRET</code> in the ISP app's <code>.env</code> (stored encrypted in this admin database). HTTPS is required in production.</p>
+                <form method="post" action="{{ route('admin.remitova.isp.settings') }}" class="mt-4 grid gap-3 sm:grid-cols-2">@csrf
+                    <label class="text-[11px] font-bold">ISP base URL
+                        <input name="base_url" type="url" required maxlength="300" value="{{ old('base_url', $ispBaseUrl) }}" placeholder="https://your-domain.com/isp" class="mt-1 min-h-10 w-full rounded-lg border border-slate-200 px-3 text-xs">
+                    </label>
+                    <label class="text-[11px] font-bold">Shared secret (min 32 characters)
+                        <input name="shared_secret" type="password" required minlength="32" maxlength="500" autocomplete="off" placeholder="{{ $ispConfigured ? 'Stored secret is set — paste to replace' : 'Paste the ISP app shared secret' }}" class="mt-1 min-h-10 w-full rounded-lg border border-slate-200 px-3 text-xs">
+                    </label>
+                    <div class="sm:col-span-2"><button class="min-h-10 rounded-lg bg-[#0b1325] px-5 text-xs font-bold text-white">Save &amp; reconnect</button></div>
+                </form>
+            </section>
         @else
             <div class="grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(280px,.65fr)]">
                 <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm md:p-7">
