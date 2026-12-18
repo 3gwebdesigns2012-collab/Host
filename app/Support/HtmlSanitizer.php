@@ -9,7 +9,7 @@ namespace App\Support;
 
 class HtmlSanitizer
 {
-    private const ALLOWED_TAGS = '<p><br><strong><b><em><i><u><code><ul><ol><li><h2><h3><h4><blockquote><a><table><thead><tbody><tr><th><td><hr>';
+    private const ALLOWED_TAGS = '<p><br><strong><b><em><i><u><code><ul><ol><li><h2><h3><h4><blockquote><a><table><thead><tbody><tr><th><td><hr><img><figure><figcaption>';
 
     /**
      * Common abbreviations whose trailing period must NOT trigger a paragraph/sentence split.
@@ -46,6 +46,40 @@ class HtmlSanitizer
 
         // Disallow javascript:, vbscript:, data: URIs in href attributes
         $clean = preg_replace('/href\s*=\s*(["\'])\s*(?:javascript|vbscript|data):[^"\']*\1/i', 'href="#"', $clean) ?? $clean;
+
+        // Inline content images (TinyMCE "image" plugin, hand-authored HTML): keep only safe
+        // http(s)/root-relative sources, normalise plain relative paths to root-relative so they
+        // resolve on nested pages (e.g. /blog/{slug}), and drop images with no src or a
+        // javascript:/data:/file: style scheme entirely (never a blank box).
+        $clean = preg_replace_callback(
+            '#<img\b(?:"[^"]*"|\'[^\']*\'|[^>"\'])*>#i',
+            static function (array $m): string {
+                $tag = $m[0];
+                if (preg_match('/\bsrc\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+))/i', $tag, $sm) !== 1) {
+                    return '';
+                }
+                $raw = $sm[1] ?? ($sm[2] ?? ($sm[3] ?? ''));
+                $src = trim(html_entity_decode($raw, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+                if ($src === '') {
+                    return '';
+                }
+                // Absolute (http/https/protocol-relative) or already root-relative → keep as-is.
+                if (preg_match('#^(?:https?:)?//#i', $src) === 1 || str_starts_with($src, '/')) {
+                    return $tag;
+                }
+                // Any explicit scheme we did not allow above (javascript:, data:, file:, …) → drop.
+                if (preg_match('#^[a-z][a-z0-9+.\-]*:#i', $src) === 1) {
+                    return '';
+                }
+                // Plain relative path (images/x.jpg) → root-relative (/images/x.jpg).
+                $root = '/'.ltrim(str_replace('../', '', $src), '/');
+                $safe = htmlspecialchars($root, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+                $rebuilt = preg_replace('/\bsrc\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', 'src="'.$safe.'"', $tag, 1);
+
+                return $rebuilt ?? '';
+            },
+            $clean
+        ) ?? $clean;
 
         return trim($clean);
     }
