@@ -9,18 +9,22 @@
         tinymce.init({
             selector: 'textarea.tinymce-editor',
             license_key: 'gpl',
-            height: 420,
             menubar: 'file edit view insert format tools table',
             promotion: false,
             branding: false,
-            plugins: 'advlist autolink lists link image charmap preview anchor searchreplace visualblocks code fullscreen insertdatetime media table wordcount help',
+            plugins: 'advlist autolink lists link image charmap preview anchor searchreplace visualblocks code fullscreen insertdatetime media table wordcount help autoresize',
             toolbar: 'undo redo | blocks fontsize | bold italic underline strikethrough | forecolor backcolor | alignleft aligncenter alignright alignjustify | bullist numlist outdent indent | link image table | removeformat code fullscreen',
+            min_height: 160,
+            max_height: 640,
             content_style: 'body { font-family: "Plus Jakarta Sans", Inter, system-ui, sans-serif; font-size: 14px; line-height: 1.65; color: #1e293b; padding: 8px; }',
             relative_urls: false,
             remove_script_host: true,
             setup: function (editor) {
                 editor.on('change keyup', function () {
                     editor.save();
+                    if (editor.targetEl) {
+                        editor.targetEl.dispatchEvent(new Event('input', { bubbles: true }));
+                    }
                 });
             }
         });

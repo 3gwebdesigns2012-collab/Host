@@ -25,7 +25,7 @@
             <option value="restriction">Restriction / Objection to Processing</option>
             <option value="deletion">Account &amp; Personal Data Erasure (Right to be Forgotten)</option>
         </select>
-        <textarea name="reason" rows="3" placeholder="Optional details or fields to update / delete..." class="w-full border rounded-xl px-3 py-2"></textarea>
+        <textarea name="reason" rows="3" placeholder="Optional details or fields to update / delete..." class="w-full border rounded-xl px-3 py-2 tinymce-editor"></textarea>
         <button class="px-5 py-2.5 rounded-xl bg-[#0b1325] text-white font-extrabold">Log DSAR Request</button>
     </form>
 

@@ -33,7 +33,7 @@
         </div>
         <div><label class="block text-xs font-bold mb-1">Email *</label><input type="email" name="email" value="{{ old('email') }}" required class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5"></div>
         <div><label class="block text-xs font-bold mb-1">Subject *</label><input type="text" name="subject" value="{{ old('subject') }}" required class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5"></div>
-        <div><label class="block text-xs font-bold mb-1">Message *</label><textarea name="message" rows="4" required class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5">{{ old('message') }}</textarea></div>
+        <div><label class="block text-xs font-bold mb-1">Message *</label><textarea name="message" rows="4" required class="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 tinymce-editor">{{ old('message') }}</textarea></div>
         @include('partials.captcha-widget', ['formKey' => 'contact'])
 
         <button type="submit" class="bg-[#dc2626] hover:bg-[#b91c1c] text-white font-extrabold px-6 py-3 rounded-xl text-xs">Send Message →</button>

@@ -273,6 +273,7 @@
     @if($portalInjectCustomCode && ! empty($portalSeoCfg?->custom_body_end_code))
         {!! $portalSeoCfg->custom_body_end_code !!}
     @endif
+    @include('partials.tinymce')
     @stack('scripts')
 </body>
 </html>

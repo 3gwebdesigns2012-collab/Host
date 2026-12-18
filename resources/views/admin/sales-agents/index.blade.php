@@ -142,7 +142,7 @@
             <form method="POST" action="{{ route('admin.sales-agents.broadcast') }}" class="space-y-2.5">
                 @csrf
                 <input type="text" name="subject" required placeholder="Subject (e.g. Friday Payout + Double Bonus Weekend!)" class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs">
-                <textarea name="body" rows="3" required placeholder="Write update visible inside every agent's private Messages tab..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"></textarea>
+                <textarea name="body" rows="3" required placeholder="Write update visible inside every agent's private Messages tab..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs tinymce-editor"></textarea>
                 <button class="px-4 py-2 rounded-xl bg-[#dc2626] text-white text-xs font-black">Send Broadcast to All Agents</button>
             </form>
         </div>

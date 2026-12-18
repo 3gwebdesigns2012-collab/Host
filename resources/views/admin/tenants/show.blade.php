@@ -583,7 +583,7 @@
                         <input type="text" name="law_reference" value="{{ $lp->law_reference }}" placeholder="Governing Law" class="border border-slate-300 rounded-lg px-2.5 py-1.5">
                         <input type="text" name="version" value="{{ $lp->version }}" placeholder="1.0" class="border border-slate-300 rounded-lg px-2.5 py-1.5 font-mono">
                     </div>
-                    <textarea name="content_html" rows="3" class="w-full border border-slate-300 rounded-xl p-2.5 font-mono text-[11px]">{{ $lp->content_html }}</textarea>
+                    <textarea name="content_html" rows="3" class="w-full border border-slate-300 rounded-xl p-2.5 font-mono text-[11px] tinymce-editor">{{ $lp->content_html }}</textarea>
                 </form>
             @endforeach
         </div>

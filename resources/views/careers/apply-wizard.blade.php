@@ -140,7 +140,7 @@
             <p class="text-xs text-slate-500">Share a concise pitch highlighting why you are an exceptional fit for <strong>{{ $job->title }}</strong>.</p>
             <textarea name="cover_letter" rows="7" x-model="form.cover_letter"
                       placeholder="Introduce your relevant experience, achievements, and motivation..."
-                      class="w-full border border-slate-300 rounded-xl p-3.5 text-sm">{{ old('cover_letter', $dp['cover_letter'] ?? '') }}</textarea>
+                      class="w-full border border-slate-300 rounded-xl p-3.5 text-sm tinymce-editor">{{ old('cover_letter', $dp['cover_letter'] ?? '') }}</textarea>
         </div>
 
         {{-- STEP 4: Screening Questions --}}

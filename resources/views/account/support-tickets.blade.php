@@ -17,7 +17,7 @@
             <select name="priority" class="border rounded-xl px-3 py-2"><option value="normal">Normal (24-hour response target)</option><option value="low">Low (48-hour response target)</option><option value="high">High (6-hour response target)</option><option value="urgent">Urgent (2-hour response target)</option></select>
             <input type="text" name="subject" required placeholder="Brief subject *" class="border rounded-xl px-3 py-2">
         </div>
-        <textarea name="message" required rows="4" placeholder="Describe how we can help..." class="w-full border rounded-xl px-3 py-2"></textarea>
+        <textarea name="message" required rows="4" placeholder="Describe how we can help..." class="w-full border rounded-xl px-3 py-2 tinymce-editor"></textarea>
         @include('partials.captcha-widget', ['formKey' => 'support_ticket'])
 <button class="px-6 py-2.5 rounded-xl bg-[#dc2626] text-white font-extrabold">Submit Ticket →</button>
     </form>

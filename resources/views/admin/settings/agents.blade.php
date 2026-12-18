@@ -73,7 +73,7 @@
                     are shown to agents during verification, wallet top-up, and withdrawals.
                 </p>
                 <label class="block text-xs font-bold mb-1">Deposit Explanation Copy (HTML)</label>
-                <textarea name="verification_fee_description_html" rows="3" class="w-full rounded-xl border border-slate-300 p-3 text-xs">{{ $settings->verification_fee_description_html }}</textarea>
+                <textarea name="verification_fee_description_html" rows="3" class="w-full rounded-xl border border-slate-300 p-3 text-xs tinymce-editor">{{ $settings->verification_fee_description_html }}</textarea>
             </div>
         </div>
 

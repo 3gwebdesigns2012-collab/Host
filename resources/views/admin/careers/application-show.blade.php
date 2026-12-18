@@ -138,7 +138,7 @@
                         @endforeach
                     </select>
                 </div>
-                <textarea name="note" rows="2" placeholder="Add private HR reviewer note..." class="w-full rounded-xl border p-2.5"></textarea>
+                <textarea name="note" rows="2" placeholder="Add private HR reviewer note..." class="w-full rounded-xl border p-2.5 tinymce-editor"></textarea>
                 <button type="submit" class="px-4 py-2 rounded-xl bg-[#0b1325] text-white font-bold">Save Review</button>
             </form>
 

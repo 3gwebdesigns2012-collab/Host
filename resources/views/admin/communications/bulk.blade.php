@@ -54,7 +54,7 @@
         <div x-show="channel === 'email' || channel === 'both'" class="space-y-3 p-4 rounded-xl bg-slate-50 border border-slate-200">
             <div class="text-xs font-extrabold text-slate-800">📧 Branded Email Message (respects unsubscribe opt-outs &amp; embeds open-tracking pixel)</div>
             <input type="text" name="subject" value="{{ old('subject') }}" placeholder="Email Subject e.g. {name}, explore digital services from {site_name}" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm">
-            <textarea name="email_body" rows="5" placeholder="Write your message here. Use {name}, {county}, {site_name}..." class="w-full rounded-xl border border-slate-300 p-3 text-sm">{{ old('email_body') }}</textarea>
+            <textarea name="email_body" rows="5" placeholder="Write your message here. Use {name}, {county}, {site_name}..." class="w-full rounded-xl border border-slate-300 p-3 text-sm tinymce-editor">{{ old('email_body') }}</textarea>
         </div>
 
         <div x-show="channel === 'sms' || channel === 'both'" class="space-y-2 p-4 rounded-xl bg-emerald-50 border border-emerald-200">

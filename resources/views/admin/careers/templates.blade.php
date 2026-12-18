@@ -58,7 +58,7 @@
                     @endif
                     <div>
                         <label class="block font-bold mb-1">Message Body</label>
-                        <textarea name="body" rows="{{ $editing->channel === 'email' ? 12 : 5 }}" required class="w-full rounded-xl border border-slate-300 p-3 font-mono text-xs {{ $editing->channel === 'email' ? 'tinymce-editor' : '' }}">{{ $editing->body }}</textarea>
+                        <textarea class="tinymce-editor" name="body" rows="{{ $editing->channel === 'email' ? 12 : 5 }}" required class="w-full rounded-xl border border-slate-300 p-3 font-mono text-xs {{ $editing->channel === 'email' ? 'tinymce-editor' : '' }}">{{ $editing->body }}</textarea>
                         <p class="text-[10px] text-slate-400 mt-1">
                             Available variables: <code>{company}</code>, <code>{name}</code>, <code>{email}</code>, <code>{job_title}</code>, <code>{application_code}</code>, <code>{amount}</code>, <code>{currency}</code>, <code>{wallet_balance}</code>, <code>{otp_code}</code>, <code>{temp_password}</code>, <code>{support_email}</code>, <code>{support_phone}</code>, <code>{site_url}</code>
                         </p>

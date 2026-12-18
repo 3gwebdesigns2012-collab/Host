@@ -52,6 +52,10 @@ class DatabaseSeeder extends Seeder
             AdvertisementsSeeder::class,
             AddonSettingsSeeder::class,
             BlogPostsSeeder::class,
+            CmsCompanyPagesSeeder::class,
+            CmsServicePagesSeeder::class,
+            CmsNavigationSeeder::class,
+            ServiceBlogPostsSeeder::class,
             // Scrub any stale public/admin content written by earlier compatibility seeders last.
             LegacyAutomotiveRetirementSeeder::class,
         ]);

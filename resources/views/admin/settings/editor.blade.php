@@ -85,7 +85,7 @@
 
     <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-3">
         <h2 class="text-lg font-extrabold text-slate-900">Live Sandbox Preview (Direct Image Upload Enabled)</h2>
-        <textarea data-kad-editor rows="6" class="w-full rounded-xl border border-slate-300 p-3 text-sm" placeholder="Test writing a service article or project note, or click 📤 Upload Image..."></textarea>
+        <textarea data-kad-editor rows="6" class="w-full rounded-xl border border-slate-300 p-3 text-sm tinymce-editor" placeholder="Test writing a service article or project note, or click 📤 Upload Image..."></textarea>
     </div>
 </div>
 

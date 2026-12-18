@@ -398,7 +398,7 @@
                     <button type="button" id="vs-btn-genscript" class="px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-extrabold shrink-0">✨ Generate 3</button>
                 </div>
                 <div id="vs-var-tabs" class="hidden flex flex-wrap gap-1.5"></div>
-                <textarea id="vs-script" rows="4" class="w-full p-2.5 rounded-xl border border-slate-300 text-xs leading-relaxed" placeholder="Write or AI-generate your teleprompter &amp; voice-over script...">Discover {{ $brand['trade_name'] }} — a digital services partner for organizations in {{ $brand['country_name'] ?? 'your region' }}. Share your goals, explore the service catalogue and request a project proposal at {{ $tenantDomain }}. Use my referral code {{ $refCode }}.</textarea>
+                <textarea id="vs-script" rows="4" class="w-full p-2.5 rounded-xl border border-slate-300 text-xs leading-relaxed tinymce-editor" placeholder="Write or AI-generate your teleprompter &amp; voice-over script...">Discover {{ $brand['trade_name'] }} — a digital services partner for organizations in {{ $brand['country_name'] ?? 'your region' }}. Share your goals, explore the service catalogue and request a project proposal at {{ $tenantDomain }}. Use my referral code {{ $refCode }}.</textarea>
                 <p id="vs-hashtags" class="text-[11px] text-sky-700 font-semibold">#DigitalServices #Technology #Remitova #{{ preg_replace('/[^A-Za-z0-9]/', '', (string) ($brand['country_name'] ?? 'Africa')) }}</p>
             </div>
 

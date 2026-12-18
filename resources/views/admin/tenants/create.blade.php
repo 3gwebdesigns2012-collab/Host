@@ -345,9 +345,9 @@
             <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-emerald-900">
                 <strong>Applicable data-protection law:</strong> <span x-text="form.law || 'National Data Protection Law'"></span>. Leave blank to auto-generate localized Terms, Privacy &amp; Cookie policies.
             </div>
-            <div><label class="font-bold block mb-1">Custom Terms of Service HTML (optional)</label><textarea name="legal_terms" rows="3" class="w-full border border-slate-300 rounded-xl p-3"></textarea></div>
-            <div><label class="font-bold block mb-1">Custom Privacy Policy HTML (optional)</label><textarea name="legal_privacy" rows="3" class="w-full border border-slate-300 rounded-xl p-3"></textarea></div>
-            <div><label class="font-bold block mb-1">Custom Cookie Policy HTML (optional)</label><textarea name="legal_cookies" rows="2" class="w-full border border-slate-300 rounded-xl p-3"></textarea></div>
+            <div><label class="font-bold block mb-1">Custom Terms of Service HTML (optional)</label><textarea name="legal_terms" rows="3" class="w-full border border-slate-300 rounded-xl p-3 tinymce-editor"></textarea></div>
+            <div><label class="font-bold block mb-1">Custom Privacy Policy HTML (optional)</label><textarea name="legal_privacy" rows="3" class="w-full border border-slate-300 rounded-xl p-3 tinymce-editor"></textarea></div>
+            <div><label class="font-bold block mb-1">Custom Cookie Policy HTML (optional)</label><textarea name="legal_cookies" rows="2" class="w-full border border-slate-300 rounded-xl p-3 tinymce-editor"></textarea></div>
         </div>
 
         {{-- STEP 11: Sample Data Seeding --}}

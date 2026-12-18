@@ -39,7 +39,7 @@
             <input type="tel" name="phone" placeholder="Phone number" class="border border-slate-300 rounded-lg px-3 py-2.5">
             <input type="text" name="subject" required placeholder="Subject" class="border border-slate-300 rounded-lg px-3 py-2.5">
         </div>
-        <textarea name="message" rows="4" required placeholder="How can we help you?" class="w-full border border-slate-300 rounded-lg px-3 py-2.5"></textarea>
+        <textarea name="message" rows="4" required placeholder="How can we help you?" class="w-full border border-slate-300 rounded-lg px-3 py-2.5 tinymce-editor"></textarea>
         <button type="submit" class="bg-[#dc2626] hover:bg-[#b91c1c] text-white font-bold px-6 py-3 rounded-lg transition">Send Message →</button>
     </form>
 </div>

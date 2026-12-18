@@ -217,6 +217,17 @@ class OperationsController extends Controller
         $cleanHtml = HtmlSanitizer::clean($data['content']);
         $brandName = \App\Support\SeoMetaResolver::safeBrandName();
 
+        try {
+            \App\Support\BlogGenerationGuard::assertFresh(
+                $data['title'],
+                $cleanHtml,
+                $post->exists ? (int) $post->id : null,
+                function_exists('current_tenant_id') ? (int) (current_tenant_id() ?: 1) : 1,
+            );
+        } catch (\App\Support\BlogTooSimilarException $guard) {
+            return back()->with('error', 'Blog generation rejected: '.$guard->getMessage());
+        }
+
         $featuredPath = trim((string) ($data['featured_image'] ?? ''))
             ?: \App\Support\EditorialBlogMatrix::matchPhotoForTopic($data['title'], $data['category'], $post->featured_image);
         if ($request->hasFile('featured_image_file')) {

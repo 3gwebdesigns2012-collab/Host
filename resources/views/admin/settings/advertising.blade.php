@@ -93,7 +93,7 @@
             <select name="placement" class="px-3 py-2 rounded-xl border"><option value="head">head</option><option value="body_start">body_start</option><option value="body_end">body_end</option><option value="footer">footer</option></select>
             <select name="page_scope" class="px-3 py-2 rounded-xl border"><option value="all">All Pages</option><option value="home">Homepage</option><option value="services">Services</option><option value="projects">Projects</option><option value="hosting">Hosting</option><option value="domains">Domains</option><option value="checkout">Checkout</option></select>
         </div>
-        <textarea name="code" rows="3" placeholder="<script>...</script> or <meta ...>" class="w-full px-3 py-2 rounded-xl border font-mono text-[11px]"></textarea>
+        <textarea class="" name="code" rows="3" placeholder="<script>...</script> or <meta ...>" class="w-full px-3 py-2 rounded-xl border font-mono text-[11px]"></textarea>
         <div class="flex items-center justify-between">
             <label class="inline-flex items-center gap-2 font-bold"><input type="checkbox" name="is_active" value="1"> Active</label>
             <button type="submit" class="px-5 py-2 rounded-xl bg-emerald-600 text-white font-extrabold">Add Snippet</button>

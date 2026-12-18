@@ -88,11 +88,11 @@
                 <div class="space-y-2">
                     <label class="block font-bold text-slate-700">Email Subject &amp; Body *</label>
                     <input type="text" name="email_subject" required placeholder="Subject line" class="w-full rounded-xl border border-slate-300 px-3 py-2">
-                    <textarea name="email_body" rows="4" required placeholder="Hello {name}, ..." class="w-full rounded-xl border border-slate-300 p-2.5"></textarea>
+                    <textarea name="email_body" rows="4" required placeholder="Hello {name}, ..." class="w-full rounded-xl border border-slate-300 p-2.5 tinymce-editor"></textarea>
                 </div>
                 <div class="space-y-2">
                     <label class="block font-bold text-slate-700">SMS Content *</label>
-                    <textarea name="sms_body" rows="6" required placeholder="{site_name}: ..." class="w-full rounded-xl border border-slate-300 p-2.5"></textarea>
+                    <textarea name="sms_body" rows="6" required placeholder="{site_name}: ..." class="w-full rounded-xl border border-slate-300 p-2.5 tinymce-editor"></textarea>
                 </div>
                 <div class="space-y-2">
                     <label class="block font-bold text-slate-700">WhatsApp Content *</label>
@@ -213,14 +213,14 @@
                             <div class="space-y-2">
                                 <label class="block font-bold text-blue-900">✉ Email Subject &amp; Body <span class="font-normal text-slate-400">(Unified Master Template)</span></label>
                                 <input type="text" name="email_subject" value="{{ $t->email_subject }}" required class="w-full rounded-xl border border-slate-300 px-3 py-1.5 font-semibold">
-                                <textarea name="email_body" rows="5" required class="w-full rounded-xl border border-slate-300 p-2.5 leading-relaxed">{{ $t->email_body }}</textarea>
+                                <textarea name="email_body" rows="5" required class="w-full rounded-xl border border-slate-300 p-2.5 leading-relaxed tinymce-editor">{{ $t->email_body }}</textarea>
                             </div>
                             <div class="space-y-2">
                                 <div class="flex items-center justify-between">
                                     <label class="font-bold text-amber-900">📱 SMS Content</label>
                                     <span class="text-[10px] text-slate-400 font-mono" x-text="smsLen + ' chars (' + Math.max(1, Math.ceil(smsLen / 160)) + ' SMS)'"></span>
                                 </div>
-                                <textarea name="sms_body" rows="7" required @input="smsLen = $event.target.value.length" class="w-full rounded-xl border border-slate-300 p-2.5 leading-relaxed">{{ $t->sms_body }}</textarea>
+                                <textarea name="sms_body" rows="7" required @input="smsLen = $event.target.value.length" class="w-full rounded-xl border border-slate-300 p-2.5 leading-relaxed tinymce-editor">{{ $t->sms_body }}</textarea>
                             </div>
                             <div class="space-y-2">
                                 <label class="block font-bold text-green-900">💬 WhatsApp Content <span class="font-normal text-slate-400">(*bold*, `code`)</span></label>

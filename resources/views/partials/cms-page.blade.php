@@ -4,6 +4,12 @@
 @section('meta_description', ($page->meta_description ?? null) ?: ($fallbackSubtitle ?? 'Digital services, infrastructure and business operations from Remitova.'))
 @section('meta_keywords', $page->meta_keywords ?? \App\Models\Setting::getValue('seo.default_keywords', 'digital services, hosting, domains, software development, Remitova'))
 @section('meta_robots', $page->robots ?? 'index, follow')
+@section('og_title', ($page->og_title ?? null) ?: (($page->meta_title ?? null) ?: ($page->title ?? '')))
+@section('og_description', ($page->og_description ?? null) ?: (($page->meta_description ?? null) ?: ($page->subtitle ?? '')))
+@if(!empty($page->og_image))
+    @section('og_image', str_starts_with($page->og_image, 'http') ? $page->og_image : (function_exists('tenant_url') ? tenant_url($page->og_image) : url($page->og_image)))
+    @section('og_image_alt', ($page->og_title ?? null) ?: ($page->title ?? ''))
+@endif
 @if(!empty($page->canonical_url))
     @section('canonical', $page->canonical_url)
 @endif

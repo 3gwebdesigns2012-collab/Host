@@ -529,6 +529,7 @@
             });
         }
     </script>
+    @include('partials.tinymce')
     @stack('scripts')
 </body>
 </html>

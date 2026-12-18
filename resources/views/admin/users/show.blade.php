@@ -135,7 +135,7 @@
         <div><label class="block font-bold mb-1">Wallet Balance (account currency)</label><input type="number" step="0.01" name="wallet_balance" value="{{ old('wallet_balance', $user->wallet_balance) }}" class="w-full border border-slate-300 rounded-xl px-3 py-2"></div>
         <div><label class="block font-bold mb-1">Reset Password (optional)</label><input type="password" name="new_password" placeholder="Leave blank to keep current" class="w-full border border-slate-300 rounded-xl px-3 py-2"></div>
         <div class="md:col-span-3"><label class="block font-bold mb-1">Suspension / Ban Reason</label><input type="text" name="suspension_reason" value="{{ old('suspension_reason', $user->suspension_reason) }}" class="w-full border border-slate-300 rounded-xl px-3 py-2"></div>
-        <div class="md:col-span-3"><label class="block font-bold mb-1">Organization / Service Profile</label><textarea name="bio" rows="3" class="w-full border border-slate-300 rounded-xl px-3 py-2">{{ old('bio', $user->bio) }}</textarea></div>
+        <div class="md:col-span-3"><label class="block font-bold mb-1">Organization / Service Profile</label><textarea name="bio" rows="3" class="w-full border border-slate-300 rounded-xl px-3 py-2 tinymce-editor">{{ old('bio', $user->bio) }}</textarea></div>
     </div>
 
     <div class="flex flex-wrap items-center justify-between gap-4 pt-3 border-t border-slate-100">

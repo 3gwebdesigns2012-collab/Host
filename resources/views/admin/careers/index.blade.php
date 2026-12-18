@@ -98,10 +98,10 @@
             <input type="number" name="salary_range_max" step="0.01" min="0" value="{{ $salaryMax }}" placeholder="Max Salary / Est. Comm (KES)" class="px-3 py-2 rounded-xl border border-slate-300">
             <input type="date" name="deadline" value="{{ old('deadline', $isEditing && $editing->deadline ? $editing->deadline->toDateString() : '') }}" class="px-3 py-2 rounded-xl border border-slate-300">
         </div>
-        <textarea name="description" rows="4" required placeholder="Job description (HTML or plain text)..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs">{{ old('description', $isEditing ? $editing->description : '') }}</textarea>
+        <textarea name="description" rows="4" required placeholder="Job description (HTML or plain text)..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs tinymce-editor">{{ old('description', $isEditing ? $editing->description : '') }}</textarea>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <textarea name="requirements" rows="3" placeholder="Requirements (optional)..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs">{{ old('requirements', $isEditing ? $editing->requirements : '') }}</textarea>
-            <textarea name="responsibilities" rows="3" placeholder="Responsibilities (optional)..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs">{{ old('responsibilities', $isEditing ? $editing->responsibilities : '') }}</textarea>
+            <textarea name="requirements" rows="3" placeholder="Requirements (optional)..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs tinymce-editor">{{ old('requirements', $isEditing ? $editing->requirements : '') }}</textarea>
+            <textarea name="responsibilities" rows="3" placeholder="Responsibilities (optional)..." class="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs tinymce-editor">{{ old('responsibilities', $isEditing ? $editing->responsibilities : '') }}</textarea>
         </div>
         <div class="flex flex-wrap gap-4 text-xs font-semibold">
             <label><input type="checkbox" name="is_active" value="1" @checked(old('is_active', $isEditing ? $editing->is_active : true))> Active (visible on /careers)</label>
@@ -198,9 +198,9 @@
             <input type="text" name="hero_badge" value="{{ $copy['hero_badge'] }}" required class="px-3 py-2 rounded-xl border border-slate-300">
             <input type="number" name="resume_max_mb" min="1" max="15" value="{{ $copy['resume_max_mb'] }}" required class="px-3 py-2 rounded-xl border border-slate-300" placeholder="Max Resume MB">
             <input type="text" name="hero_title" value="{{ $copy['hero_title'] }}" required class="px-3 py-2 rounded-xl border border-slate-300 md:col-span-2">
-            <textarea name="hero_subtitle" rows="2" required class="px-3 py-2 rounded-xl border border-slate-300 md:col-span-2">{{ $copy['hero_subtitle'] }}</textarea>
+            <textarea name="hero_subtitle" rows="2" required class="px-3 py-2 rounded-xl border border-slate-300 md:col-span-2 tinymce-editor">{{ $copy['hero_subtitle'] }}</textarea>
             <input type="text" name="sales_agent_callout_title" value="{{ $copy['sales_agent_callout_title'] }}" required class="px-3 py-2 rounded-xl border border-slate-300 md:col-span-2">
-            <textarea name="sales_agent_callout_body" rows="2" required class="px-3 py-2 rounded-xl border border-slate-300 md:col-span-2">{{ $copy['sales_agent_callout_body'] }}</textarea>
+            <textarea name="sales_agent_callout_body" rows="2" required class="px-3 py-2 rounded-xl border border-slate-300 md:col-span-2 tinymce-editor">{{ $copy['sales_agent_callout_body'] }}</textarea>
         </div>
         <label class="inline-flex items-center gap-2 text-xs font-semibold">
             <input type="checkbox" name="auto_create_agent_accounts" value="1" @checked($copy['auto_create_agent_accounts'])>

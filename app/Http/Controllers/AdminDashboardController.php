@@ -96,6 +96,17 @@ class AdminDashboardController extends Controller
 
         $isPublished = (bool) $request->boolean('is_published', true);
 
+        try {
+            \App\Support\BlogGenerationGuard::assertFresh(
+                $validated['title'],
+                HtmlSanitizer::clean($validated['content']),
+                null,
+                function_exists('current_tenant_id') ? (int) (current_tenant_id() ?: 1) : 1,
+            );
+        } catch (\App\Support\BlogTooSimilarException $guard) {
+            return back()->with('error', 'Blog generation rejected: '.$guard->getMessage());
+        }
+
         $post = BlogPost::create([
             'author_id' => $request->user()->id,
             'title' => HtmlSanitizer::plain($validated['title']),

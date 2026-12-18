@@ -50,7 +50,7 @@
                 <h2 class="text-lg font-black">Step 3: Tax Compliance (KRA PIN) &amp; Experience</h2>
                 <div class="space-y-4 text-xs">
                     <div><label class="block font-bold mb-1">KRA PIN (for {{ $settings->withholding_tax_percent }}% statutory WHT filing) *</label><input type="text" name="kra_pin" required value="{{ $agent->kra_pin }}" placeholder="A012345678Z" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-mono uppercase"></div>
-                    <div><label class="block font-bold mb-1">Marketing Channels &amp; Digital Services Experience</label><textarea name="marketing_experience" rows="4" class="w-full px-3 py-2.5 rounded-xl border border-slate-300">{{ $agent->marketing_experience }}</textarea></div>
+                    <div><label class="block font-bold mb-1">Marketing Channels &amp; Digital Services Experience</label><textarea name="marketing_experience" rows="4" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 tinymce-editor">{{ $agent->marketing_experience }}</textarea></div>
                 </div>
             @elseif($step === 4)
                 <h2 class="text-lg font-black">Step 4: National ID &amp; Selfie Verification (Private Storage)</h2>

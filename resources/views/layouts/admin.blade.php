@@ -771,6 +771,7 @@
     <script defer src="/js/kad-ux-kit.js"></script>
     <script defer src="/js/kad-image-upload.js"></script>
     <script defer src="/js/remitova-autosave.js"></script>
+    @include('partials.tinymce')
     @stack('scripts')
 </body>
 </html>

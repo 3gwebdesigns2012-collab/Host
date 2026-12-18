@@ -12,7 +12,7 @@
             @csrf
             <h2 class="text-sm font-black">✉️ Message Admin Support Desk</h2>
             <input type="text" name="subject" placeholder="Subject (e.g. KYC review or payout query)" class="w-full px-3 py-2 rounded-xl border text-xs">
-            <textarea name="body" rows="3" required placeholder="Type your message to the {{ \App\Support\BrandingConfig::site()['trade_name'] }} team..." class="w-full px-3 py-2 rounded-xl border text-xs"></textarea>
+            <textarea name="body" rows="3" required placeholder="Type your message to the {{ \App\Support\BrandingConfig::site()['trade_name'] }} team..." class="w-full px-3 py-2 rounded-xl border text-xs tinymce-editor"></textarea>
             <button class="px-5 py-2 rounded-xl bg-[#0b1325] text-white text-xs font-black">Send Message</button>
         </form>
 
