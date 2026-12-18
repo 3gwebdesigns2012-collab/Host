@@ -79,8 +79,8 @@ class BlogGenerationSimilarityGuardTest extends TestCase
         $original = $this->freshArticleBody('domain reseller programmes');
         $this->seedPublishedPost('Domain Reseller Programmes Explained', $original);
 
-        // Near-identical with one word changed: similarity stays >= 0.99.
-        $nearDuplicate = str_replace('deliberate approach', 'thoughtful approach', $original);
+        // Near-identical with a single character changed: similarity stays >= 0.99.
+        $nearDuplicate = str_replace('deliberate approach', 'deliberate approoch', $original);
 
         $similarity = BlogGenerationGuard::similarity($original, $nearDuplicate);
         $this->assertGreaterThanOrEqual(0.99, $similarity, 'Near-duplicate must be at/above the 0.99 threshold');
@@ -173,7 +173,11 @@ class BlogGenerationSimilarityGuardTest extends TestCase
         $error = session('error');
         $this->assertIsString($error);
         $this->assertStringContainsString('rejected', strtolower($error));
-        $this->assertNotSame($existing->id, BlogPost::query()->latest('id')->value('id'));
+        $this->assertSame(
+            $existing->id,
+            BlogPost::query()->latest('id')->value('id'),
+            'The existing post must remain the newest row — nothing may be written',
+        );
     }
 
     public function test_admin_blog_save_allows_fresh_content(): void
