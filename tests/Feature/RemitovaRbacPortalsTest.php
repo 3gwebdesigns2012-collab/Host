@@ -95,6 +95,7 @@ class RemitovaRbacPortalsTest extends TestCase
         $this->assertFalse($support->hasPermission('admin.clients.delete'));
 
         // Role union: a user with BOTH client_primary and technician roles.
+        $client->roles()->attach(Role::query()->where('slug', 'client_primary')->value('id'));
         $client->roles()->attach(Role::query()->where('slug', 'technician')->value('id'));
         $fresh = User::query()->find($client->id);
         $this->assertTrue($fresh->hasPermission('client.orders.view'));

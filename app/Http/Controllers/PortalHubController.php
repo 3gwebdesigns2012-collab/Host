@@ -37,7 +37,7 @@ class PortalHubController extends Controller
 
         // Portals with dedicated homes redirect there instead of the generic dashboard.
         $home = $defs[$portal]['route'] ?? null;
-        if (in_array($portal, ['admin', 'client', 'sales', 'isp'], true) && $home && route()->has($home)) {
+        if (in_array($portal, ['admin', 'client', 'sales', 'isp'], true) && $home && \Illuminate\Support\Facades\Route::has($home)) {
             return redirect()->route($home);
         }
 
