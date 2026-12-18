@@ -1,0 +1,5 @@
+# Served dynamically per active host by Laravel (/.well-known/security.txt)
+Contact: /trust-center#disclosure
+Expires: 2027-12-31T23:59:59.000Z
+Preferred-Languages: en, sw, fr, ar
+Policy: /trust-center#disclosure

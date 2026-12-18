@@ -1,0 +1,330 @@
+name: Fetch live site log (read-only)
+
+# Downloads storage/logs/laravel.log from the live host over strict FTPS and prints a
+# sanitized tail (timestamp, level, message head, exception file:line). Changes nothing
+# on the host. Use it to diagnose a live 500 without exposing stack traces or secrets.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tail:
+        description: Number of log entries to show
+        required: false
+        type: string
+        default: '80'
+      log_file:
+        description: Log file path relative to the site root
+        required: false
+        type: string
+        default: 'storage/logs/laravel.log'
+      probe:
+        description: "Optional diagnostic instead of the log - newline-separated URLs; prefix POST to send an empty JSON POST with a dummy bearer. Reports status, content type and body head from the runner; changes nothing."
+        required: false
+        type: string
+        default: ''
+      schema_check:
+        description: Run SELECT-only checks for site_pages, its CMS columns, and applied migration records
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Probe HTTP endpoints (read-only)
+    if: ${{ inputs.probe != '' && inputs.schema_check != true }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe
+        env:
+          URLS: ${{ inputs.probe }}
+        run: |
+          set -o pipefail
+          python3 - <<'PY' 2>&1 | tee "$RUNNER_TEMP/probe-report.txt"
+          import os, re, socket, ssl, urllib.request, urllib.error
+          ctx = ssl.create_default_context()
+          for raw in os.environ['URLS'].splitlines():
+              line = raw.strip()
+              if not line:
+                  continue
+              method, url = 'GET', line
+              if line.upper().startswith('POST '):
+                  method, url = 'POST', line[5:].strip()
+              host = re.sub(r'^https?://', '', url).split('/')[0]
+              try:
+                  ip = socket.gethostbyname(host)
+              except Exception as e:
+                  print(f'{method} {url}\n  DNS: FAIL {e}\n')
+                  continue
+              headers = {'Accept': 'application/json', 'User-Agent': 'netbill-diagnostic/1.0'}
+              data = None
+              if method == 'POST':
+                  headers.update({'Content-Type': 'application/json', 'Authorization': 'Bearer sk_test_diagnostic'})
+                  data = b'{}'
+              req = urllib.request.Request(url, method=method, data=data, headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=25, context=ctx) as r:
+                      status, ctype, final, body = r.status, r.headers.get('Content-Type', ''), r.geturl(), r.read(600)
+              except urllib.error.HTTPError as e:
+                  status, ctype, final, body = e.code, e.headers.get('Content-Type', ''), e.geturl(), e.read(600)
+              except Exception as e:
+                  print(f'{method} {url}\n  DNS: {ip}\n  ERROR: {type(e).__name__}: {str(e)[:160]}\n')
+                  continue
+              text = re.sub(r'<[^>]+>', ' ', body.decode('utf-8', 'replace'))
+              text = re.sub(r'\s+', ' ', text).strip()[:260]
+              print(f'{method} {url}\n  DNS: {ip}\n  {status} {ctype} final={final}\n  body: {text}\n')
+          PY
+      - name: Emit the probe report as step annotations
+        env:
+          REPORT: ${{ runner.temp }}/probe-report.txt
+        run: |
+          python3 - <<'PY'
+          import os
+          data = open(os.environ['REPORT'], encoding='utf-8', errors='replace').read().replace('%', '%25').replace('\r', '')
+          chunks, current = [], ''
+          for line in data.split('\n'):
+              encoded = line + '%0A'
+              if current and len(current) + len(encoded) > 3500:
+                  chunks.append(current)
+                  current = ''
+              current += encoded
+          if current.strip('%0A'):
+              chunks.append(current)
+          if len(chunks) > 50:
+              chunks = chunks[-50:]
+          for index, chunk in enumerate(chunks, 1):
+              print(f'::error file=.github/deploy/fetch-logs.py,line=1,title=Sanitized_probe_report_{index}_of_{len(chunks)}::{chunk}')
+          PY
+
+  fetch:
+    name: Download and summarize the live log
+    if: ${{ inputs.probe == '' && inputs.schema_check != true }}
+    runs-on: ubuntu-latest
+    env:
+      FTP_HOST: ${{ vars.HOSTINGER_FTP_SERVER || vars.FTP_SERVER || secrets.HOSTINGER_FTP_SERVER || secrets.FTP_SERVER }}
+      FTP_USERNAME: ${{ vars.HOSTINGER_FTP_USERNAME || vars.FTP_USERNAME || secrets.HOSTINGER_FTP_USERNAME || secrets.FTP_USERNAME }}
+      FTP_PASSWORD: ${{ secrets.HOSTINGER_FTP_PASSWORD || secrets.FTP_PASSWORD }}
+      FTP_PORT: ${{ vars.HOSTINGER_FTP_PORT || vars.FTP_PORT || secrets.HOSTINGER_FTP_PORT || secrets.FTP_PORT || '21' }}
+      FTP_DIR: ${{ vars.HOSTINGER_FTP_DIR || secrets.HOSTINGER_FTP_DIR || vars.FTP_DIR || secrets.FTP_DIR || './public_html/' }}
+      LOG_FILE: ${{ inputs.log_file }}
+      LOG_TAIL: ${{ inputs.tail }}
+    steps:
+      - name: Checkout the fetch script
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/deploy/fetch-logs.py
+          sparse-checkout-cone-mode: false
+      - name: Fetch and summarize
+        run: python3 .github/deploy/fetch-logs.py | tee "$RUNNER_TEMP/live-log-report.txt"
+      - name: Emit the report as step annotations
+        # Emit sanitized excerpts as annotations with a source path so the check-runs API can surface them.
+        # Annotations alone do not fail the read-only workflow; chunk the report under GitHub's 50-item cap.
+        env:
+          REPORT: ${{ runner.temp }}/live-log-report.txt
+        run: |
+          python3 - <<'PY'
+          import os
+          data = open(os.environ['REPORT'], encoding='utf-8', errors='replace').read().replace('%', '%25').replace('\r', '')
+          chunks, current = [], ''
+          for line in data.split('\n'):
+              encoded = line + '%0A'
+              if current and len(current) + len(encoded) > 3500:
+                  chunks.append(current)
+                  current = ''
+              current += encoded
+          if current.strip('%0A'):
+              chunks.append(current)
+          if len(chunks) > 50:
+              chunks = chunks[-50:]
+          for index, chunk in enumerate(chunks, 1):
+              print(f'::warning file=.github/deploy/fetch-logs.py,line=1,title=Sanitized_live_log_report_{index}_of_{len(chunks)}::{chunk}')
+          PY
+
+  schema:
+    name: Read-only production CMS schema check
+    if: ${{ inputs.schema_check == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      DB_HOST: ${{ vars.DB_HOST || secrets.DB_HOST || 'localhost' }}
+      DB_PORT: ${{ vars.DB_PORT || secrets.DB_PORT || '3306' }}
+      DB_DATABASE: ${{ vars.DB_DATABASE || secrets.DB_DATABASE }}
+      DB_USERNAME: ${{ vars.DB_USERNAME || secrets.DB_USERNAME }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      FTP_HOST: ${{ vars.HOSTINGER_FTP_SERVER || vars.FTP_SERVER || secrets.HOSTINGER_FTP_SERVER || secrets.FTP_SERVER }}
+      FTP_USERNAME: ${{ vars.HOSTINGER_FTP_USERNAME || vars.FTP_USERNAME || secrets.HOSTINGER_FTP_USERNAME || secrets.FTP_USERNAME }}
+      FTP_PASSWORD: ${{ secrets.HOSTINGER_FTP_PASSWORD || secrets.FTP_PASSWORD }}
+      FTP_PORT: ${{ vars.HOSTINGER_FTP_PORT || vars.FTP_PORT || secrets.HOSTINGER_FTP_PORT || secrets.FTP_PORT || '21' }}
+      FTP_DIR: ${{ vars.HOSTINGER_FTP_DIR || secrets.HOSTINGER_FTP_DIR || vars.FTP_DIR || secrets.FTP_DIR || './public_html/' }}
+    steps:
+      - name: Inspect site_pages in a read-only transaction
+        shell: bash
+        run: |
+          python3 -m pip install --disable-pip-version-check --no-input PyMySQL
+          python3 - <<'PY'
+          import ftplib
+          import os
+          import re
+          import ssl
+          import pymysql
+
+          expected = [
+              'id', 'slug', 'title', 'category', 'nav_label', 'summary', 'content',
+              'image_url', 'seo_title', 'seo_description', 'seo_keywords', 'seo_image_url',
+              'canonical_url', 'is_blog_post', 'show_in_nav', 'published', 'published_at',
+              'sort_order', 'created_by', 'updated_by', 'created_at', 'updated_at',
+          ]
+          migrations_to_check = [
+              '2026_12_10_000001_public_site_and_email_unsubscribe',
+              '2026_12_10_000003_expand_public_cms_content',
+          ]
+          db_keys = ['DB_HOST', 'DB_PORT', 'DB_DATABASE', 'DB_USERNAME', 'DB_PASSWORD', 'DB_CONNECTION']
+          required = ['DB_HOST', 'DB_DATABASE', 'DB_USERNAME', 'DB_PASSWORD']
+
+          def parse_dotenv(raw):
+              values = {}
+              backslash = chr(92)
+              escapes = {'n': chr(10), 'r': chr(13), 't': chr(9), backslash + backslash: backslash, chr(34): chr(34), '$': '$'}
+              for line in raw.splitlines():
+                  line = line.strip()
+                  if not line or line.startswith('#'):
+                      continue
+                  if line.startswith('export '):
+                      line = line[7:].lstrip()
+                  if '=' not in line:
+                      continue
+                  key, value = line.split('=', 1)
+                  key, value = key.strip(), value.strip()
+                  if key not in db_keys:
+                      continue
+                  if len(value) >= 2 and value[0] == value[-1] and value[0] in (chr(34), chr(39)):
+                      value = value[1:-1]
+                      value = re.sub(re.escape(backslash) + r'(.)', lambda match: escapes.get(match.group(1), match.group(1)), value)
+                  values[key] = value
+              return values
+
+          def read_live_config():
+              host = os.environ.get('FTP_HOST', '').strip()
+              user = os.environ.get('FTP_USERNAME', '')
+              password = os.environ.get('FTP_PASSWORD', '')
+              if not host or not user or not password:
+                  raise RuntimeError('FTPS settings incomplete')
+              ftp = ftplib.FTP_TLS(context=ssl.create_default_context(), timeout=25)
+              try:
+                  ftp.connect(host, int(os.environ.get('FTP_PORT') or '21'))
+                  ftp.auth()
+                  ftp.login(user, password)
+                  ftp.prot_p()
+                  root = None
+                  for candidate in (os.environ.get('FTP_DIR', './public_html/'), './', '/public_html'):
+                      try:
+                          ftp.cwd(candidate)
+                          if ftp.nlst('.env'):
+                              root = candidate
+                              break
+                      except ftplib.error_perm:
+                          continue
+                  if root is None:
+                      raise RuntimeError('live app .env not found')
+                  chunks = []
+                  ftp.retrbinary('RETR .env', chunks.append)
+                  return parse_dotenv(b''.join(chunks).decode('utf-8', 'replace'))
+              finally:
+                  try:
+                      ftp.quit()
+                  except Exception:
+                      ftp.close()
+
+          direct = {key: os.environ.get(key, '').strip() for key in db_keys}
+          if all(direct.get(key) for key in required):
+              config = direct
+          else:
+              try:
+                  config = read_live_config()
+                  config.setdefault('DB_HOST', '127.0.0.1')
+                  config.setdefault('DB_PORT', '3306')
+                  config.setdefault('DB_CONNECTION', 'mysql')
+              except Exception as exc:
+                  config = {}
+                  config_error = type(exc).__name__
+              else:
+                  config_error = ''
+
+          if not all(config.get(key) for key in required):
+              if config_error:
+                  report = f'Read-only database check could not obtain the live DB settings over FTPS ({config_error}); details suppressed.'
+              else:
+                  report = 'Read-only database check not run: DB settings are incomplete in GitHub and the live app config.'
+          elif (config.get('DB_CONNECTION') or 'mysql').lower() not in ('mysql', 'mariadb'):
+              report = 'Read-only database check not run: the live app is configured for a non-MySQL database driver.'
+          elif config['DB_HOST'].lower() in ('localhost', '127.0.0.1', '::1'):
+              report = 'Read-only SQL not run: the live DB uses a loopback host, which the GitHub runner cannot reach; no production schema result.'
+          else:
+              connection = None
+              try:
+                  connection = pymysql.connect(
+                      host=config['DB_HOST'],
+                      port=int(config.get('DB_PORT') or '3306'),
+                      user=config['DB_USERNAME'],
+                      password=config['DB_PASSWORD'],
+                      database=config['DB_DATABASE'],
+                      connect_timeout=12,
+                      read_timeout=12,
+                      write_timeout=12,
+                      autocommit=False,
+                  )
+                  with connection.cursor() as cursor:
+                      cursor.execute('START TRANSACTION READ ONLY')
+                      cursor.execute(
+                          "SELECT TABLE_NAME FROM information_schema.tables "
+                          "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (%s, %s)",
+                          ('site_pages', 'migrations'),
+                      )
+                      tables = {row[0] for row in cursor.fetchall()}
+                      if 'site_pages' in tables:
+                          cursor.execute(
+                              "SELECT COLUMN_NAME FROM information_schema.columns "
+                              "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'site_pages'"
+                          )
+                          columns = {row[0] for row in cursor.fetchall()}
+                          missing = [name for name in expected if name not in columns]
+                          cursor.execute('SELECT COUNT(*) FROM site_pages')
+                          rows = int(cursor.fetchone()[0])
+                      else:
+                          missing, rows = expected, None
+                      if 'migrations' in tables:
+                          cursor.execute(
+                              "SELECT migration FROM migrations WHERE migration IN (%s, %s)",
+                              tuple(migrations_to_check),
+                          )
+                          applied = {row[0] for row in cursor.fetchall()}
+                      else:
+                          applied = set()
+                  connection.rollback()
+                  base = migrations_to_check[0] in applied
+                  cms_fields = migrations_to_check[1] in applied
+                  report = (
+                      f"READ-ONLY CMS DATABASE RESULT: site_pages={'PRESENT' if 'site_pages' in tables else 'MISSING'}; "
+                      f"rows={rows if rows is not None else 'not checked'}; "
+                      f"missing required columns={','.join(missing) if missing else 'none'}; "
+                      f"migrations table={'PRESENT' if 'migrations' in tables else 'MISSING'}; "
+                      f"base CMS migration={'RECORDED' if base else 'NOT RECORDED'}; "
+                      f"category/SEO migration={'RECORDED' if cms_fields else 'NOT RECORDED'}"
+                  )
+              except Exception as exc:
+                  if connection is not None:
+                      try:
+                          connection.rollback()
+                      except Exception:
+                          pass
+                  report = f'Read-only CMS database query could not complete: {type(exc).__name__}; details suppressed.'
+              finally:
+                  if connection is not None:
+                      connection.close()
+
+          print(report)
+          encoded = report.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print(f'::warning file=.github/workflows/fetch-live-logs.yml,line=1,title=Read-only_CMS_database_result::{encoded}')
+          PY

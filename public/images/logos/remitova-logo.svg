@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="200" viewBox="0 0 600 200" role="img" aria-label="RemitOva — Innovate. Develop. Dominate.">
+  <!-- Mark: rounded badge, geometric signal-R -->
+  <g transform="translate(24,32) scale(2.15)">
+    <rect width="64" height="64" rx="14" fill="#211d4c"/>
+    <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="7">
+      <path d="M19 15 V49" stroke="#ffffff"/>
+      <path d="M19 15 H30 a10 10 0 0 1 0 20 H19" stroke="#ffffff"/>
+      <path d="M26 35 L40 49" stroke="#08b7b9"/>
+    </g>
+    <circle cx="47" cy="17" r="4.5" fill="#b5d63d"/>
+  </g>
+  <!-- Wordmark: two-tone geometric sans -->
+  <text x="185" y="118" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="74" font-weight="800" letter-spacing="-2" fill="#211d4c">Remit<tspan fill="#08b7b9">O</tspan><tspan fill="#211d4c">va</tspan></text>
+  <text x="187" y="152" font-family="Arial, Helvetica, 'Segoe UI', sans-serif" font-size="17" font-weight="700" letter-spacing="4.5" fill="#64748b">INNOVATE. DEVELOP. DOMINATE.</text>
+</svg>

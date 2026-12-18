@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NetFlow ISP - Multi-Tenant WiFi Hotspot Billing & Access Point Engine</title>
+    <meta name="description" content="Production-grade, multi-tenant SaaS platform that lets resellers operate their own WiFi hotspot businesses with MikroTik RouterOS, M-Pesa Daraja, Paystack, IntaSend, and 20+ portal themes.">
+    <meta property="og:site_name" content="NetFlow ISP Platform">
+    <meta property="og:title" content="NetFlow ISP - Multi-Tenant WiFi Hotspot Billing Platform">
+    <meta property="og:description" content="Turn any WiFi router into a profitable internet business with automated M-Pesa STK push and 20+ captive portal themes.">
+    <link rel="icon" type="image/svg+xml" href="assets/img/logo.svg">
+    <link rel="stylesheet" href="assets/css/app.css">
+    <style>
+        .showcase-badge { background: rgba(56, 189, 248, 0.15); border: 1px solid #38bdf8; color: #38bdf8; font-size: 11px; font-weight: 700; padding: 4px 12px; border-radius: 999px; display: inline-block; margin-bottom: 12px; }
+        .interactive-preview { background: #0c1427; border: 1px solid var(--border); border-radius: 16px; padding: 32px; margin: 40px 0; }
+        .theme-pill { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: #111b33; color: var(--text-muted); font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s; }
+        .theme-pill:hover, .theme-pill.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+        .mockup-phone { width: 100%; max-width: 360px; margin: 0 auto; background: #080d1a; border: 8px solid #1e293b; border-radius: 36px; padding: 20px 16px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.7); }
+    </style>
+</head>
+<body>
+    <header class="container">
+        <nav class="navbar">
+            <a href="index.php" class="brand">
+                <img src="assets/img/logo.svg" alt="NetFlow Logo" width="36" height="36">
+                <span>NetFlow <span style="color: #38bdf8;">ISP</span></span>
+            </a>
+            <div class="nav-links">
+                <a href="#themes">20+ Portal Themes</a>
+                <a href="#gateways">Payment Gateways</a>
+                <a href="#routeros">Router Integration</a>
+                <a href="#deploy">Hostinger Deploy</a>
+            </div>
+            <div class="nav-actions">
+                <a href="index.php" class="btn btn-primary btn-sm">Launch PHP App &rarr;</a>
+            </div>
+        </nav>
+    </header>
+
+    <main class="container">
+        <!-- Hero Section -->
+        <section class="hero">
+            <div class="hero-badge">⚡ Production-Grade Multi-Tenant WiFi Hotspot Platform</div>
+            <h1>Turn Any WiFi Router into a <span>Profitable Internet Business</span></h1>
+            <p class="lead">
+                NetFlow ISP lets resellers connect MikroTik, TP-Link, or OpenWrt routers, choose from 20+ responsive portal designs, integrate their own M-Pesa Daraja, Paystack, and IntaSend keys, and sell automated internet access.
+            </p>
+            <div class="hero-cta">
+                <a href="index.php" class="btn btn-primary btn-lg">Launch Full Application &rarr;</a>
+                <a href="../installer/migrate.php" class="btn btn-outline btn-lg">⚡ Run Installer / Migrations</a>
+            </div>
+
+            <!-- Deployment Checklist Badges -->
+            <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 32px;">
+                <span class="showcase-badge">✓ Pure PHP 8.1+ (No Composer Required)</span>
+                <span class="showcase-badge">✓ MySQL 5.7+ & MariaDB 10.3+</span>
+                <span class="showcase-badge">✓ Hostinger Zero-Edit Ready</span>
+                <span class="showcase-badge">✓ 20 Distinct Portal Themes</span>
+                <span class="showcase-badge">✓ Vertext.co.ke Dual OTP (Email + Single SMS)</span>
+            </div>
+        </section>
+
+        <!-- Interactive 20-Theme Explorer -->
+        <section id="themes" class="interactive-preview">
+            <div style="text-align: center; margin-bottom: 24px;">
+                <span class="showcase-badge">Interactive Live Demo</span>
+                <h2 style="font-size: 28px; font-weight: 800;">20 Distinct Captive Portal Designs</h2>
+                <p style="color: var(--text-muted); font-size: 14px;">Click any theme below to preview its color palette, typography, and live splash interface:</p>
+            </div>
+
+            <div style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 32px;" id="themeButtons">
+                <!-- Javascript will populate the 20 theme pills -->
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 32px; align-items: center;">
+                <div class="mockup-phone" id="phoneMockup">
+                    <div style="text-align: center; margin-bottom: 16px;">
+                        <img src="assets/img/logo.svg" alt="Hotspot" width="36" height="36">
+                        <div id="mockupHeadline" style="font-weight: 800; font-size: 16px; margin-top: 6px; color: #fff;">Ultra-Fast WiFi Hotspot</div>
+                        <div style="font-size: 11px; opacity: 0.7;">Connected: MikroTik AP-102</div>
+                    </div>
+
+                    <div style="display: flex; flex-direction: column; gap: 10px;" id="mockupPackages">
+                        <div style="background: #131f38; border: 1px solid rgba(56, 189, 248, 0.4); border-radius: 8px; padding: 12px; display: flex; justify-content: space-between; align-items: center;">
+                            <div>
+                                <div style="font-size: 13px; font-weight: 700; color: #fff;">1 Hour Fast Access</div>
+                                <div style="font-size: 11px; color: #94a3b8;">5 Mbps &bull; Unlimited</div>
+                            </div>
+                            <button id="btnDemoPay1" style="background: #2563eb; color: #fff; border: none; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer;">KES 20 &rarr;</button>
+                        </div>
+                        <div style="background: #131f38; border: 1px solid #1e293b; border-radius: 8px; padding: 12px; display: flex; justify-content: space-between; align-items: center;">
+                            <div>
+                                <div style="font-size: 13px; font-weight: 700; color: #fff;">3 Hours Surf Pass</div>
+                                <div style="font-size: 11px; color: #94a3b8;">8 Mbps &bull; Unlimited</div>
+                            </div>
+                            <button id="btnDemoPay2" style="background: #2563eb; color: #fff; border: none; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer;">KES 50 &rarr;</button>
+                        </div>
+                        <div style="background: #131f38; border: 1px solid #1e293b; border-radius: 8px; padding: 12px; display: flex; justify-content: space-between; align-items: center;">
+                            <div>
+                                <div style="font-size: 13px; font-weight: 700; color: #fff;">24 Hours Day Pass</div>
+                                <div style="font-size: 11px; color: #94a3b8;">15 Mbps &bull; Unlimited</div>
+                            </div>
+                            <button id="btnDemoPay3" style="background: #2563eb; color: #fff; border: none; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer;">KES 150 &rarr;</button>
+                        </div>
+                    </div>
+
+                    <div style="margin-top: 16px; background: #0c1427; border: 1px dashed var(--border); border-radius: 8px; padding: 10px; font-size: 11px; text-align: center; color: #38bdf8;">
+                        M-Pesa STK Prompt appears on customer phone instantly upon selecting package.
+                    </div>
+                </div>
+
+                <div>
+                    <h3 id="themeTitle" style="font-size: 24px; margin-bottom: 8px; color: #38bdf8;">Theme: NeonWave</h3>
+                    <p id="themeDesc" style="color: var(--text-muted); font-size: 14px; margin-bottom: 20px;">
+                        Cyberpunk-inspired high-contrast cyan and violet neon theme. Optimized for night venues, cyber cafes, and youth tech hotspots.
+                    </p>
+                    <div style="background: #090e1c; border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 20px;">
+                        <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 6px;">Active Reseller Branding Knobs:</div>
+                        <div style="display: flex; gap: 8px; align-items: center;">
+                            <span style="font-size: 12px; color: #fff;">Color Accent:</span>
+                            <span id="themeColorBadge" style="background: #38bdf8; width: 16px; height: 16px; border-radius: 4px; display: inline-block;"></span>
+                            <span id="themeColorHex" style="font-size: 12px; font-family: monospace; color: #38bdf8;">#38bdf8</span>
+                        </div>
+                    </div>
+                    <a href="index.php" class="btn btn-primary">Open in PHP Application &rarr;</a>
+                </div>
+            </div>
+        </section>
+
+        <!-- Hostinger Deployment Blueprint -->
+        <section id="deploy" style="margin: 60px 0;">
+            <div style="text-align: center; margin-bottom: 32px;">
+                <span class="showcase-badge">Deployment Blueprint</span>
+                <h2 style="font-size: 28px; font-weight: 800;">3-Step Hostinger & cPanel Deployment</h2>
+                <p style="color: var(--text-muted); font-size: 14px;">Zero Composer dependencies, zero build steps, and automatic environment detection.</p>
+            </div>
+
+            <div class="grid grid-3">
+                <div class="card">
+                    <div style="font-size: 28px; font-weight: 800; color: #38bdf8; margin-bottom: 8px;">01</div>
+                    <h4 style="font-size: 16px; margin-bottom: 8px;">Upload Repository</h4>
+                    <p style="color: var(--text-muted); font-size: 13px;">Upload or clone the repository to your host's <code>public_html/</code> directory via Git or FTP. No <code>npm</code> or <code>composer install</code> required.</p>
+                </div>
+                <div class="card">
+                    <div style="font-size: 28px; font-weight: 800; color: #10b981; margin-bottom: 8px;">02</div>
+                    <h4 style="font-size: 16px; margin-bottom: 8px;">Create Database</h4>
+                    <p style="color: var(--text-muted); font-size: 13px;">Create a MySQL or MariaDB database in hPanel or cPanel. Add the database credentials into <code>.env</code> or configure through the installer.</p>
+                </div>
+                <div class="card">
+                    <div style="font-size: 28px; font-weight: 800; color: #a855f7; margin-bottom: 8px;">03</div>
+                    <h4 style="font-size: 16px; margin-bottom: 8px;">Visit /installer</h4>
+                    <p style="color: var(--text-muted); font-size: 13px;">Visit <code>yourdomain.com/installer/migrate.php</code> in your browser. Tables and seed data migrate automatically in 2 seconds.</p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer>
+        <div class="container" style="text-align: center; font-size: 13px; color: var(--text-muted);">
+            &copy; 2026 NetFlow ISP Platform. Pure PHP 8.1+ Architecture. All rights reserved.
+        </div>
+    </footer>
+
+    <script>
+        const themesData = [
+            { slug: 'neonwave', name: 'NeonWave', color: '#38bdf8', desc: 'Cyberpunk vibrant neon theme with cyan and violet accents.' },
+            { slug: 'sunsetfiber', name: 'SunsetFiber', color: '#f97316', desc: 'Warm sunset gradients with modern rounded cards.' },
+            { slug: 'oceanbreeze', name: 'OceanBreeze', color: '#06b6d4', desc: 'Deep sea turquoise and aqua card styling.' },
+            { slug: 'midnightblue', name: 'MidnightBlue', color: '#1d4ed8', desc: 'Navy corporate elegance with minimalist slate cards.' },
+            { slug: 'forestnet', name: 'ForestNet', color: '#10b981', desc: 'Emerald green eco-fiber styling with crisp typography.' },
+            { slug: 'auroralite', name: 'AuroraLite', color: '#a855f7', desc: 'Nordic northern lights gradient with translucent glass panels.' },
+            { slug: 'cyberpulse', name: 'CyberPulse', color: '#22c55e', desc: 'High-contrast terminal inspired matrix pulses.' },
+            { slug: 'skylinewifi', name: 'SkylineWiFi', color: '#2563eb', desc: 'Urban geometric cards with modern blue accents.' },
+            { slug: 'retrodial', name: 'RetroDial', color: '#d97706', desc: 'Vintage dial-up aesthetics with modern mobile usability.' },
+            { slug: 'crystalmesh', name: 'CrystalMesh', color: '#38bdf8', desc: 'Faceted glassmorphism and multi-layer frosted blur.' },
+            { slug: 'monsoonnet', name: 'MonsoonNet', color: '#6366f1', desc: 'Moody slate and electric indigo high-speed vibe.' },
+            { slug: 'coralreef', name: 'CoralReef', color: '#f43f5e', desc: 'Tropical coral pink with resort hotspot aesthetics.' },
+            { slug: 'solarflare', name: 'SolarFlare', color: '#eab308', desc: 'Solar gold and deep charcoal for gaming hotspots.' },
+            { slug: 'aerolink', name: 'AeroLink', color: '#0284c7', desc: 'Aerodynamic minimalist sky blue styling.' },
+            { slug: 'pixelpod', name: 'PixelPod', color: '#8b5cf6', desc: 'Neo-brutalist bold black borders and playful cards.' },
+            { slug: 'velvetnet', name: 'VelvetNet', color: '#c026d3', desc: 'Luxury velvet violet for executive lounges.' },
+            { slug: 'terrafiber', name: 'TerraFiber', color: '#ea580c', desc: 'Warm terracotta and African fiber internet aesthetic.' },
+            { slug: 'glaciernet', name: 'GlacierNet', color: '#38bdf8', desc: 'Arctic ice blue frosted winter cards.' },
+            { slug: 'ambergrid', name: 'AmberGrid', color: '#f59e0b', desc: 'Warm amber glow with NOC engineering console grid.' },
+            { slug: 'nebulalink', name: 'NebulaLink', color: '#9333ea', desc: 'Deep cosmos starry violet with intergalactic speed accents.' }
+        ];
+
+        const container = document.getElementById('themeButtons');
+        themesData.forEach((t, i) => {
+            const btn = document.createElement('button');
+            btn.className = 'theme-pill ' + (i === 0 ? 'active' : '');
+            btn.innerText = t.name;
+            btn.onclick = () => selectTheme(t, btn);
+            container.appendChild(btn);
+        });
+
+        function selectTheme(t, btnEl) {
+            document.querySelectorAll('.theme-pill').forEach(b => b.classList.remove('active'));
+            btnEl.classList.add('active');
+            document.getElementById('themeTitle').innerText = 'Theme: ' + t.name;
+            document.getElementById('themeDesc').innerText = t.desc;
+            document.getElementById('themeColorBadge').style.background = t.color;
+            document.getElementById('themeColorHex').innerText = t.color;
+            document.getElementById('themeColorHex').style.color = t.color;
+            document.getElementById('btnDemoPay1').style.background = t.color;
+            document.getElementById('btnDemoPay2').style.background = t.color;
+            document.getElementById('btnDemoPay3').style.background = t.color;
+        }
+    </script>
+</body>
+</html>

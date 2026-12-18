@@ -1,0 +1,268 @@
+# {{brand}} reseller guide — connecting routers, selling internet, running the business
+
+This guide is the reference the {{brand}} assistant answers from. It describes what the platform does and the exact
+steps a reseller follows. Anything not in this guide (prices, provider terms, hardware models) must be checked with
+{{brand}} support instead of guessed.
+
+## What the platform does
+
+{{brand}} sells internet access on your MikroTik routers. A customer joins your Wi-Fi, the router sends them to your
+branded portal, they pick a bundle and pay (M-Pesa, SnapCashPay, card, voucher), and the platform creates the
+hotspot account on your router within a second of the payment being confirmed. When the bundle runs out, or you
+suspend the client, the account is removed again. You manage everything from the reseller console: sites, routers,
+packages, payments, clients, vouchers, SMS, reports and your team.
+
+## What you need before you start
+
+1. A MikroTik router with RouterOS v6 or v7 and the hotspot service (PPPoE is optional). Other brands cannot be
+   provisioned automatically — see "Other routers (Tenda, TP-Link, UniFi, OpenWrt)".
+2. A way for the platform to reach the router's API port (TCP 8728): a public IP with a port forward, a VPN tunnel
+   such as WireGuard, or the router on the same network as the platform.
+3. The address of your portal: `https://{{site}}/connect/<site-slug>` (the slug is shown under **Sites**).
+4. At least one payment method you can accept: M-Pesa (Daraja keys), SnapCashPay, Paystack, PayPal, PayHero and
+   other aggregators, or vouchers.
+
+## Step 1 — Create the site (sales point)
+
+Open **Sites** and add the place where the router is (for example "Kahawa Stage"). A site is also called a sales
+point. It gets its own portal address (`/connect/<slug>`), its own portal design and its own reports. Give the site
+the name your customers should see. You can create several sites under one account; each site can have several
+routers.
+
+## Step 2 — Create the API user on the MikroTik router
+
+Open a terminal on the router (Winbox → New Terminal, or SSH) and run:
+
+```
+/user add name=netbill group=write comment="{{brand}} provisioning (API only)" password=<strong-password>
+/user set netbill allowed-address=<platform public IP>
+/ip service set api disabled=no port=8728
+```
+
+`allowed-address` is the public IP the platform connects from — ask {{brand}} support for it. The user needs the
+`write` group because the platform adds and removes hotspot users. Keep the user name and password: you enter them
+once in the console, where they are stored encrypted and never shown again.
+
+## Step 3 — Make the router's API reachable
+
+The platform runs on the internet, so it must be able to open TCP 8728 on your router.
+
+- **Router on the same network as the platform:** register the router's LAN IP; nothing else is needed.
+- **Remote site with a public IP:** forward TCP 8728 to the router and allow only the platform's IP:
+  `/ip firewall filter add chain=input action=accept protocol=tcp dst-port=8728 src-address=<platform IP> place-before=0`
+  followed by a drop rule for other sources.
+- **Remote site without a public IP (behind CGNAT):** build a WireGuard tunnel between the platform host and the
+  router and register the tunnel IP as the router host.
+
+The router must not be behind carrier-grade NAT without a tunnel: the platform cannot reach it then.
+
+## Step 4 — Set up the hotspot on the router
+
+```
+/ip hotspot setup
+/ip hotspot profile set [find] login-by=http-pap,http-chap,cookie
+/ip hotspot walled-garden add dst-host={{site}}
+/ip hotspot walled-garden ip add action=accept disabled=no dst-host={{site}}
+```
+
+Run the hotspot setup wizard and choose the interface, address pool, DNS and a hotspot name. `http-pap` is required
+because the portal posts the customer's credentials to the router from the browser. The walled-garden entries let
+unpaid customers reach the portal (and the payment provider) so they can pay.
+
+## Step 5 — Point the router's login page to your portal
+
+Open **Files → hotspot/login.html** on the router and replace its content with this (keep the `$(…)` variables
+exactly; replace the host and the slug):
+
+```html
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Connecting…</title>
+<script>
+  var portal = 'https://{{site}}/connect/<slug>';
+  var q = '?mac=$(mac)&ip=$(ip)&dst=$(link-orig-esc)&login=$(link-login-only)';
+  var err = '$(error)';
+  if (err) q += '&error=' + encodeURIComponent(err);
+  location.replace(portal + q);
+</script></head>
+<body><p>Redirecting to the Wi-Fi portal… If nothing happens, click <a id="c">Continue</a>.</p>
+<script>document.getElementById('c').href = portal + q;</script>
+</body></html>
+```
+
+`alogin.html` (shown after a successful login) can stay as the router ships it.
+
+## Step 6 — Register the router in the console
+
+Open **Routers** and fill the form:
+
+- **Router name** — your own label, for example "Kahawa Stage 1".
+- **IP address or hostname** — where the API answers (the public IP, tunnel IP or LAN IP from step 3).
+- **API port** — 8728 unless you changed it.
+- **Vendor** — MikroTik.
+- **Site** — the site this router serves.
+- **API username / password** — the RouterOS user from step 2.
+
+Save, then switch the router **enabled** in the list. A router that is registered but disabled is never touched.
+
+## Step 7 — Install the heartbeat agent
+
+The heartbeat tells the console whether the router is online and shows its health. Open **Router tools**, choose the
+router and press **Install heartbeat agent**. The platform connects to the router and installs a script and a
+scheduler entry named `netbill-heartbeat` that reports every minute. If the router cannot be reached you get an
+error; if you prefer to install it by hand, the register/rotate response contains the script text to paste into
+**System → Scripts**. Check: `/system scheduler print` shows `netbill-heartbeat`, and the console shows the router
+online within a minute.
+
+## Step 8 — Create your packages (bundles)
+
+Open **Packages** and add a bundle. The form has three parts:
+
+1. **What the customer sees** — name (for example "1 Hour", "Daily", "Weekly"), price in shillings, optional
+   category tab, badge and promo line.
+2. **What the customer gets** — download and upload speed in Mbps, how long it lasts (minutes, hours, days, weeks
+   or months), optional data cap in MB, optional speed after the cap, optional number of devices at once.
+3. **How it is billed** — time, speed, data, hybrid or per device; one-off or a recurring period.
+
+A bundle that is not a free trial must cost at least 1 shilling. The speed becomes the rate limit on the router
+(5 Mbps becomes `5M/5M`), and the validity becomes the account's time limit.
+
+## Step 9 — Connect a payment method
+
+Open **Payments** (payment methods), choose the provider, fill its keys and press **Save & activate method**.
+
+- **M-Pesa (Daraja):** consumer key, consumer secret, short code (Paybill or Till), STK passkey and the
+  environment (Sandbox for tests, Live for real money).
+- **SnapCashPay:** API key, webhook signing secret and the environment. Paste the webhook URL shown in the form
+  into the SnapCashPay dashboard. Sandbox keys (`sk_test_…`) only work on `https://uat.snapcashpay.com/api/v1`,
+  live keys (`sk_live_…`) only on `https://snapcashpay.com/api/v1`.
+- **Paystack, PayPal, PayHero and other aggregators:** open "More aggregators" and enter that provider's keys;
+  register the callback URL shown there in the provider's dashboard.
+
+Keys are encrypted and never shown again. A payment is only treated as paid when a signed callback matches the
+reference and the amount. Use **Payment ops** to test a gateway, retry a stuck payment or reconcile a statement.
+
+## Step 10 — Choose the portal design
+
+Open **Templates** to pick the layout and colours customers see, and **Portal design** to save a version per site,
+add your logo, phone number, support message and custom CSS, publish walled-garden pages and print the portal QR
+code. The portal works on phones; keep the text short and the price visible.
+
+## Step 11 — Test the whole flow
+
+1. Join the Wi-Fi with a phone. The portal opens by itself.
+2. Buy the cheapest bundle and pay (use a sandbox or test key first).
+3. Within a second of the payment confirmation the router has a user: `/ip hotspot user print where comment~"netbill"`
+   shows `nb-s<session id>` with the package profile `nb-pkg-<package id>`, and the phone is online.
+4. In the console open **Clients**, suspend the client: the router user disappears immediately.
+5. The activity log records `router.session_provisioned` and `router.session_revoked`.
+
+If any step fails, see "Troubleshooting".
+
+## Troubleshooting
+
+| Symptom | What to check |
+|---|---|
+| Router shows offline or `router.provision_failed` with `unreachable` | API port 8728 open from the platform, `allowed-address`, user name and password, router not behind CGNAT |
+| `RouterOS: failure: already have such name` | A stale user with that name exists; the next sync (every 5 minutes) removes it |
+| `no such command` on `/ppp/…` | The PPP package is not installed on the router — remove `pppoe` from the router's services |
+| Router refuses the login: `invalid username or password` | HTTP-PAP is not enabled in the hotspot profile, or the user was removed by a revoke |
+| Login works but there is no internet | The hotspot profile's address pool and NAT; the platform copies `address-pool` and `shared-users` from the router's `default` profile |
+| The portal does not open after joining the Wi-Fi | `login.html` not replaced, wrong slug, or the platform host missing from the walled garden |
+| Payment succeeded but the customer is not connected | Check the payment status under **Payment ops**; a pending or failed callback means no session was created |
+
+## Other routers (Tenda, TP-Link, UniFi, OpenWrt)
+
+Only MikroTik RouterOS routers are provisioned automatically: the platform talks to the router's RouterOS API to
+create and remove accounts. A Tenda, TP-Link, UniFi or OpenWrt device can still be used, in two ways:
+
+1. **As a Wi-Fi access point behind a MikroTik.** The MikroTik is the router that runs the hotspot and the
+   internet connection; the Tenda/TP-Link only broadcasts Wi-Fi (bridge or AP mode, DHCP off, connected by cable).
+   Customers are then handled by the MikroTik exactly as above. This is the usual and recommended setup.
+2. **Without a MikroTik.** You can still create packages, sell vouchers and record payments manually, but nothing
+   switches the customer's access on or off by itself.
+
+You can register another brand in **Routers** (the Vendor field is a label), but no accounts are created on it.
+Advanced operators can put a FreeRADIUS server in front of a RADIUS-capable device; ask {{brand}} support.
+
+## PPPoE
+
+If the router also sells PPPoE, add `pppoe` to the router's services (`"services":"hotspot,pppoe"` in the router
+credentials). The platform then creates the same `nb-s<session id>` name and password as a `/ppp/secret` with a
+matching `/ppp/profile`. The router needs the PPP package installed. Hotspot users are always managed.
+
+## Vouchers
+
+Open **Vouchers** (or the vouchers panel), choose a package and a quantity (up to 100 at a time) and generate
+codes. Print them as cards or a sheet, or deliver a single voucher by SMS. A customer redeems a voucher on the
+portal; the platform activates the bundle exactly as after a payment. Vouchers can have an expiry date.
+
+## Clients, sessions and suspension
+
+**Clients** lists everyone who has bought from you. From there you can suspend or activate a client, disconnect a
+live session, see the sessions and payments, and set a static IP or MAC. A suspended client's router account is
+removed on the next pass (immediately when you suspend). The dashboard shows live sessions and why a session ended
+(expired, disconnected by you, payment no longer valid, router reported stop).
+
+## Static IP addresses
+
+A client can keep one address across sessions: set it under **Clients → Static IP / MAC** (the address must come
+from the router's hotspot pool or a routed range). On the next sync the platform adds an `/ip hotspot ip-binding`
+for that address and MAC, and sets `remote-address` on the PPPoE secret. Clear the address to remove the binding.
+
+## Fair usage and speed limits
+
+A package may carry a data cap in MB and a speed after the cap. While the customer is under the cap they get the
+package speed. When the cap is used up the platform moves the account to a slower profile (`nb-pkg-<id>-fup`) and
+marks the session as throttled; it never disconnects the customer. The full speed returns with a new bundle. Usage
+comes from the router's accounting.
+
+## Team and roles
+
+Open **Team & roles** to invite staff. Roles: **owner** (everything, including billing and deleting), **manager**
+(everything except ownership transfer), **operator** (day-to-day work: clients, vouchers, sessions) and **agent**
+(sales only). Every member signs in with their own e-mail and password, and every change is written to the activity
+log with the person's name.
+
+## SMS, WhatsApp and notifications
+
+Open **SMS & WhatsApp** to store your SMS provider keys (Africa's Talking or Vertext) and send a test message.
+**Notifications** holds the message templates (receipt, expiry reminder, welcome) and the rules that send them by
+SMS, WhatsApp or e-mail. A message is only sent when its event really happened; failed sends are listed so you can
+retry them.
+
+## Reports and exports
+
+**Reports** shows revenue, sessions, clients and usage with filters; every list in the console can be exported as
+CSV. **Report schedules** sends a report by e-mail on a schedule. **Analytics** and **Custom KPIs** show the same
+numbers as charts.
+
+## Custom domains
+
+You can serve your portal from your own domain (for example `wifi.yourbusiness.co.ke`). Open **Custom domains**,
+add the domain and point its DNS record at the platform as the page explains. The certificate is issued
+automatically; until it is ready the domain shows a "pending" page. The platform address keeps working.
+
+## Security of your account
+
+Open **Account settings** to change your password, switch on two-factor authentication (scan the QR code with an
+authenticator app and keep the recovery codes), review the devices signed in to your account and connect a social
+sign-in provider. Never share your password; staff get their own accounts. API keys for integrations are under
+**Access & security**; a key can be revoked at any time.
+
+## Paying for your own {{brand}} package
+
+Your {{brand}} subscription is billed under **Billing**. Choose a package and pay by M-Pesa STK push, Paybill,
+Paystack, PayPal, SnapCashPay or bank transfer. The platform reminds you before expiry; after expiry you keep a
+grace period before the account is suspended. Paying reactivates the account immediately.
+
+## Router configuration snapshots
+
+The platform stores a nightly copy of each router's configuration (`/export` with passwords masked) under
+**Routers → Configuration snapshots** when it changed. You can compare two snapshots, download one as a `.rsc`
+file and paste it back into the router yourself. Nothing is ever written back automatically.
+
+## What the AI assistant can and cannot do
+
+The assistant answers from this guide and from the platform's own data. It can explain steps, commands and what a
+page does. It cannot change your routers, move money, read your keys or see anything another reseller sees. If it
+does not know, it says so — contact {{brand}} support for anything that is not covered here.

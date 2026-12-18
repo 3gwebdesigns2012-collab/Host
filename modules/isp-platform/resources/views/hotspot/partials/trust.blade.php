@@ -1,0 +1,6 @@
+<ul class="hs-trust" aria-label="How it works">
+  <li><i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="6.5" y="2.5" width="11" height="19" rx="2.6"/><path d="M10.5 18.2h3" stroke-linecap="round"/><path d="M9.6 7.2h4.8M9.6 10.4h4.8" stroke-linecap="round"/></svg></i><span>Pay on <span class="hs-nowrap">M-Pesa</span></span></li>
+  <li><i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13.6 2 4.8 13.4h5.6L9 22l9.4-12h-5.9L13.6 2z" fill="currentColor"/></svg></i><span>Get Online in Seconds</span></li>
+  <li><i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 8a2.5 2.5 0 0 1 2.5-2.5h13A2.5 2.5 0 0 1 21 8v1.6a2.4 2.4 0 0 0 0 4.8V16a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16v-1.6a2.4 2.4 0 0 0 0-4.8z"/><path d="M14.5 6v12" stroke-dasharray="2.4 2.4" stroke-linecap="round"/></svg></i><span>Vouchers Accepted</span></li>
+  @if(!empty($brand['phone']))<li class="hs-trust-help"><i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6.6 3.5h3l1.4 4-2 1.4a12 12 0 0 0 6.1 6.1l1.4-2 4 1.4v3a2 2 0 0 1-2.2 2A16.5 16.5 0 0 1 4.6 5.7 2 2 0 0 1 6.6 3.5z"/></svg></i><span>Help {{ $brand['phone'] }}</span></li>@endif
+</ul>

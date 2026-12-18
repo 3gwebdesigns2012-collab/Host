@@ -1,0 +1,184 @@
+name: Laravel CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: netbill_ci
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    env:
+      APP_ENV: testing
+      APP_KEY: base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      DB_CONNECTION: mysql
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_DATABASE: netbill_ci
+      DB_USERNAME: root
+      DB_PASSWORD: root
+      CACHE_STORE: array
+      SESSION_DRIVER: array
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: array
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql
+          coverage: none
+      - name: Validate Composer manifest
+        run: composer validate --no-check-publish --no-check-lock
+      - name: Install PHP dependencies
+        shell: bash
+        run: |
+          set +e
+          composer install --no-interaction --prefer-dist > /tmp/composer.log 2>&1
+          result=$?
+          tail -n 60 /tmp/composer.log
+          if [ "$result" -ne 0 ]; then
+            # composer's own explanation as error annotations (readable through the REST API when the run log is not)
+            n=$(grep -n 'post-autoload-dump event returned with error code' /tmp/composer.log | head -n 1 | cut -d: -f1); n=${n:-$(wc -l < /tmp/composer.log)}
+            start=$(( n > 30 ? n - 30 : 1 ))
+            sed -n "${start},${n}p" /tmp/composer.log | grep -v 'does not comply' | tail -n 30 | while IFS= read -r line; do
+              escaped=${line//'%'/'%25'}
+              escaped=${escaped//$'\r'/'%0D'}
+              escaped=${escaped//$'\n'/'%0A'}
+              echo "::error title=composer install::$escaped"
+            done
+          fi
+          exit "$result"
+      - name: Lint application PHP
+        shell: bash
+        run: |
+          status=0
+          while IFS= read -r -d '' file; do
+            if ! out=$(php -l "$file" 2>&1); then
+              status=1
+              echo "::error title=PHP syntax error::$file: ${out//$'\n'/ }"
+            fi
+          done < <(find app public public_html routes database tests bootstrap config .github/deploy -name '*.php' -print0)
+          exit $status
+      - name: Verify fresh MySQL migrations
+        shell: bash
+        run: |
+          set +e
+          php artisan migrate:fresh --force -vvv > /tmp/migrations.log 2>&1
+          result=$?
+          cat /tmp/migrations.log
+          if [ "$result" -ne 0 ]; then
+            diagnostic=$(grep -E 'SQLSTATE|PDOException|QueryException|MigrationException' /tmp/migrations.log | head -n 2 | tr '\n' ' ')
+            if [ -z "$diagnostic" ]; then diagnostic=$(tail -n 2 /tmp/migrations.log | tr '\n' ' '); fi
+            diagnostic=${diagnostic//'%'/'%25'}
+            diagnostic=${diagnostic//$'\r'/'%0D'}
+            echo "::error title=Migration failure::$diagnostic"
+            while IFS= read -r line; do
+              escaped=${line//'%'/'%25'}
+              escaped=${escaped//$'\r'/'%0D'}
+              escaped=${escaped//$'\n'/'%0A'}
+              echo "::error title=Migration diagnostic::$escaped"
+            done < /tmp/migrations.log
+          fi
+          exit "$result"
+      - name: Check Blade directive placement and balance
+        run: python3 scripts/check_blade_directives.py
+      - name: Check test helpers for test-case method collisions
+        run: python3 scripts/check_test_helpers.py
+      - name: Check feature integration (menus, pages, loaders, routes, record catalogue)
+        run: python3 scripts/check_feature_integration.py
+      - name: Check DB column names used by the extended-feature code against the migrations
+        run: python3 scripts/check_db_columns.py
+      - name: Check method calls made by the extended-feature code
+        run: python3 scripts/check_method_calls.py
+      - name: Check route closures capture the variables they use
+        run: python3 scripts/check_route_scope.py
+      - name: Check every project class reference resolves to a real file (PSR-4)
+        run: python3 scripts/check_imports.py
+      - name: Check the extended-features migration against MySQL limits
+        run: python3 scripts/check_mysql_migration.py
+      - name: Run PHPUnit suite
+        shell: bash
+        run: |
+          set +e
+          composer test > /tmp/tests.log 2>&1
+          result=$?
+          cat /tmp/tests.log
+          if [ "$result" -ne 0 ]; then
+            # Failing tests as error annotations (readable through the REST API) and the full report on the run summary page.
+            python3 scripts/phpunit_failure_annotations.py /tmp/tests.log > /tmp/annotations.txt
+            cat /tmp/annotations.txt
+            {
+              echo "### PHPUnit failures" >> "$GITHUB_STEP_SUMMARY"
+              echo "" >> "$GITHUB_STEP_SUMMARY"
+              echo "```" >> "$GITHUB_STEP_SUMMARY"
+              awk '/There (was|were) [0-9]+ (error|failure|incomplete|risky|skipped)/{p=1} p' /tmp/tests.log | head -c 60000 >> "$GITHUB_STEP_SUMMARY"
+              echo "```" >> "$GITHUB_STEP_SUMMARY"
+            }
+          fi
+          exit "$result"
+      - name: Check inline script security without a JavaScript build toolchain
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          for name in ['dashboard','admin','security','auth','password-reset','client-dashboard','client-billing','admin-login','admin-mfa','privacy-request']:
+              path=Path('resources/views')/(name+'.blade.php')
+              if not path.exists():
+                  continue
+              source=path.read_text()
+              if re.search(r'\s(onclick|onsubmit|onchange|onload)\s*=', source, re.I):
+                  raise SystemExit(f'Inline event handler found in {path}')
+              if '<script' in source and not re.search(r'<script nonce="[^"]*">', source):
+                  raise SystemExit(f'Missing CSP nonce on inline script in {path}')
+          print('inline browser script security checks passed')
+          PY
+      - name: Audit the feature matrix against the code (every specified feature is served and evidenced)
+        run: python3 scripts/audit_features.py
+      - name: Parse OpenAPI document
+        run: |
+          python3 -m pip install --disable-pip-version-check pyyaml
+          python3 - <<'PY'
+          import yaml
+          class UniqueKeyLoader(yaml.SafeLoader):
+              pass
+          def construct_unique_mapping(loader, node, deep=False):
+              result = {}
+              for key_node, value_node in node.value:
+                  key = loader.construct_object(key_node, deep=deep)
+                  if key in result:
+                      raise ValueError(f"duplicate YAML key: {key}")
+                  result[key] = loader.construct_object(value_node, deep=deep)
+              return result
+          UniqueKeyLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, construct_unique_mapping)
+          with open('docs/openapi.yaml', encoding='utf-8') as stream:
+              spec=yaml.load(stream, Loader=UniqueKeyLoader)
+          assert spec.get('openapi')
+          paths=spec.get('paths')
+          assert paths
+          methods={'get','put','post','delete','options','head','patch','trace'}
+          for path, item in paths.items():
+              operations=[method for method in item if method in methods]
+              assert operations, f"No operations documented for {path}"
+              for method in operations:
+                  operation=item[method]
+                  assert isinstance(operation.get('responses'), dict) and operation['responses'], f"Missing responses for {method.upper()} {path}"
+          print(f"OpenAPI {spec['openapi']} parsed with {len(paths)} unique paths and valid operation response maps")
+          PY

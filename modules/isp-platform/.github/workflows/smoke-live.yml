@@ -1,0 +1,326 @@
+name: Live site smoke check
+
+# Verification of the deployed site. Uses plain HTTPS requests from the runner, needs no FTP/database
+# credentials and writes nothing on the host (the one POST sends an empty body and is rejected by validation). Run it after every
+# deploy-hostinger.yml run (or on demand) to confirm the expected release is serving.
+
+on:
+  workflow_dispatch:
+    inputs:
+      site_url:
+        description: Override the site origin (only when the SITE_URL variable/secret is not set)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Probe the live site
+    runs-on: ubuntu-latest
+    env:
+      SITE_URL: ${{ vars.SITE_URL || secrets.SITE_URL || inputs.site_url }}
+    steps:
+      - name: Normalize the site origin
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${SITE_URL:-}" ]; then
+            echo '::error title=No site origin::Set the SITE_URL repository variable (or pass site_url).'
+            exit 1
+          fi
+          case "$SITE_URL" in
+            https://*) SITE_URL="${SITE_URL%/}" ;;
+            http://*) SITE_URL="https://${SITE_URL#http://}"; SITE_URL="${SITE_URL%/}" ;;
+            *) SITE_URL="https://${SITE_URL#//}"; SITE_URL="${SITE_URL%/}" ;;
+          esac
+          echo "SITE_URL=$SITE_URL" >> "$GITHUB_ENV"
+
+      - name: Probe public pages, auth redirects and private paths
+        shell: bash
+        run: |
+          set -uo pipefail
+          failures=0
+          tmp="$(mktemp)"
+
+          tmp_headers="$(mktemp)"
+
+          header_value() { grep -i "^$1:" "$tmp_headers" | head -1 | cut -d' ' -f2- | tr -d '\r'; }
+
+          # probe <path> <expected-codes (comma separated)> [body-must-contain]
+          probe() {
+            local path="$1" expected="$2" must="${3:-}"
+            local code body
+            code=$(curl -sS -o "$tmp" -D "$tmp_headers" -w '%{http_code}' --max-time 30 "$SITE_URL$path" 2>/dev/null) || code="000"
+            local verdict=FAIL detail=""
+            if printf ',%s,' "$expected" | grep -q ",$code,"; then
+              verdict=PASS
+              # Search the saved response directly (the console pages are large single-line HTML).
+              if [ -n "$must" ] && ! grep -qF -- "$must" "$tmp"; then
+                verdict=FAIL; detail=" (body lacks '$must')"
+              fi
+            fi
+            if [ "$verdict" != PASS ]; then
+              failures=$((failures + 1))
+              # Surface each miss as an annotation so the result is readable through the Actions
+              # API without downloading the step log, with enough context to tell a stale page
+              # cache from a stale release: cache headers, <title>, <body> tag, and whether a
+              # cache-bypassing request for the same page shows the expected marker.
+              local title bodytag bypass size offset
+              size="$(wc -c < "$tmp" 2>/dev/null | tr -d ' ')"
+              offset="$(grep -bo '<body' "$tmp" 2>/dev/null | head -1 | cut -d: -f1)"
+              title="$(grep -o '<title>[^<]*' "$tmp" 2>/dev/null | head -1 | cut -c8-100)"
+              bodytag="$(grep -o '<body[^>]*>' "$tmp" 2>/dev/null | head -1 | cut -c1-140)"
+              bypass="n/a"
+              if [ -n "$must" ]; then
+                bypass="no"
+                if curl -sS --max-time 30 -H 'Cache-Control: no-cache' -H 'Pragma: no-cache' \
+                     "$SITE_URL$path?_smoke=$RANDOM$RANDOM" 2>/dev/null | grep -qF -- "$must"; then
+                  bypass="yes"
+                fi
+              fi
+              echo "::error title=Probe failed::GET $path returned $code, expected $expected$detail"
+              echo "::error title=Probe detail::$path server='$(header_value server)' lscache='$(header_value x-litespeed-cache)' age='$(header_value age)' cache-control='$(header_value cache-control)' title='[$title]' body='[$bodytag]' bytes=$size body-at=$offset marker-with-cache-bypass=$bypass"
+            fi
+            printf '%-4s %-32s got %s, expected %s%s\n' "$verdict" "$path" "$code" "$expected" "$detail"
+          }
+
+          echo "Site: $SITE_URL"
+          echo
+          echo "== Public pages =="
+          probe /api/health                200          '"status":"ok"'
+          probe '/detect.php?health=1'     200          '"status":"ok"'
+          probe /                          200          '<title>'
+          probe /login                     200          '<title>'
+          probe /admin/login               200          '<title>'
+
+          echo
+          echo "== Console pages (server renders the shell with its section marker; guests are sent to /login client-side) =="
+          probe /dashboard                 200          'data-console-section="dashboard"'
+          probe /dashboard                 200          'id="ovHealthTiles"'              # overview = analytics + system health (13.03)
+          probe /dashboard                 200          'id="drawerToggle"'               # mobile section drawer (the menu must bind)
+          probe /dashboard                 200          'data-drawer-group="console"'     # the 33 pages are grouped in the drawer
+          probe /dashboard                 200          'id="drawerSearch"'               # … and can be filtered on a phone
+          probe /reseller/sms              200          'data-console-section="sms"'
+          probe /reseller/customers        200          'data-console-section="customers"'
+          probe /reseller/themes           200          'data-console-section="themes"'
+          probe /reseller/themes           200          'id="tplGrid"'                   # theme gallery
+          probe /reseller/themes           200          'id="tplCats"'                   # … with category chips
+          probe /assets/hotspot-themes/classic-blue.svg 200  '<svg'                       # one poster per template
+          probe /assets/hotspot-themes/night-violet.svg 200  '<svg'
+          probe /hotspot/preview/classic-blue 200       'hs-trust'                       # redesigned portal shell
+          probe /hotspot/preview/hotel-mono 200          'skin-mono'
+          probe /reseller/not-a-section    404
+
+          echo
+          echo "== Platform console, auth and public pages (every Blade shell must render after a deploy) =="
+          probe /admin                      200          'data-console-section="overview"'
+          probe /admin                      200          'id="adminDrawer"'                # drawer navigation (13.02)
+          probe /admin                      200          'id="drawerToggle"'               # mobile section drawer (the menu must bind)
+          probe /admin                      200          'data-panel-section="monitoring"'
+          probe /admin/mfa                  200          '<title>'
+          probe /mfa                        200          '<title>'
+          probe /security                   200          '<title>'
+          probe /client/dashboard           200          '<title>'
+          probe /client/dashboard           200          'class="client-app off-network"' # hotspot-only (13.04): off-network visitors never get a dashboard
+          probe /client/dashboard           200          'id="offNetworkPanel"'            # ... they get the "connect to your network" panel
+          probe /client/billing             200          '<title>'
+          probe /client/billing             200          'id="offNetworkPanel"'            # same gate on the billing page
+          probe /api/portal/networks        403                                            # no directory of customer networks on the open Internet
+          probe /register                   200          '<title>'
+          probe /packages                   200          '<title>'
+          probe /packages                   200          'data-store-tab="monthly"'       # package store (13.05)
+          probe /packages/growth            200          '<title>'
+          probe /pricing                    200          '<title>'
+          probe /features                   200          '<title>'
+          probe /about                      200          '<title>'
+
+          echo
+          echo "== Release markers =="
+          probe /assets/console-dark.css   200          '[data-theme="dark"]'
+          probe /assets/site.css           200
+          probe /assets/experience.css     200
+
+          echo
+          echo "== Must stay private / one-shot installers must not linger =="
+          probe /.env                      403,404
+          probe /storage/                  403,404
+          probe /composer.json             403,404
+          probe /deploy-once.php           403,404
+          probe /deploy-update.php         403,404
+
+          echo
+          # Any .part chunk or .zip left at the root means an interrupted upload; it is not
+          # served (blocked by .htaccess) but should be cleaned up by the next deploy.
+          probe /payload.zip               403,404
+
+          rm -f "$tmp" "$tmp_headers"
+          echo
+          if [ "$failures" -ne 0 ]; then
+            echo "::error title=Smoke check failed::$failures probe(s) did not match expectations."
+            exit 1
+          fi
+          echo "All probes matched expectations."
+      - name: Check that the scheduler is running
+        shell: bash
+        run: |
+          set -uo pipefail
+          health=$(curl -sS --max-time 30 "$SITE_URL/detect.php?health=1" 2>/dev/null || true)
+          last=$(printf '%s' "$health" | sed -n 's/.*"scheduler_last_run":"\([^"]*\)".*/\1/p')
+          if [ -z "$last" ]; then
+            echo "::warning title=Scheduler has never run::detect.php?health=1 reports no scheduler run. Add the cron entry from docs/OPERATIONS.md (php artisan platform:cron every minute)."
+            exit 0
+          fi
+          age=$(python3 - "$last" <<'PY'
+          import sys, datetime
+          try:
+              t = datetime.datetime.fromisoformat(sys.argv[1].replace('Z', '+00:00'))
+              print(int((datetime.datetime.now(datetime.timezone.utc) - t).total_seconds()))
+          except Exception:
+              print(-1)
+          PY
+          )
+          echo "scheduler_last_run=$last age_seconds=$age"
+          if [ "$age" -lt 0 ] || [ "$age" -gt 900 ]; then
+            echo "::warning title=Scheduler is stale::The last scheduler run was $last (${age}s ago); without it there is no expiry, router sync, invoicing or notification. See docs/OPERATIONS.md."
+          fi
+          cron=$(printf '%s' "$health" | sed -n 's/.*"cron_last_run":"\([^"]*\)".*/\1/p')
+          if [ -z "$cron" ]; then
+            echo "::warning title=Host cron entry has not run::detect.php?health=1 reports no cron_last_run. The scheduler is kept alive by site requests only; add the hPanel cron entry from docs/OPERATIONS.md (php artisan platform:cron every minute)."
+          else
+            echo "cron_last_run=$cron"
+          fi
+
+      - name: Probe the sign-in page and the endpoint its button posts to
+        shell: bash
+        run: |
+          set -uo pipefail
+          failures=0
+          headers="$(mktemp)"; page="$(mktemp)"; body="$(mktemp)"
+          fail() { failures=$((failures + 1)); echo "::error title=Sign-in probe::$1"; }
+
+          code=$(curl -sS -o "$page" -D "$headers" -w '%{http_code}' --max-time 30 "$SITE_URL/login" 2>/dev/null) || code=000
+          if [ "$code" != 200 ]; then fail "GET /login returned $code"; fi
+
+          # The inline script that wires the button must be the one the Content-Security-Policy allows:
+          # a mismatched nonce means the browser runs no script and the button does nothing.
+          csp_nonce=$(tr -d '\r' < "$headers" | grep -i '^content-security-policy:' | grep -o "'nonce-[^']*'" | head -1 | sed -E "s/'nonce-(.*)'/\1/")
+          page_nonce=$(grep -o '<script nonce="[^"]*"' "$page" | head -1 | sed -E 's/.*nonce="([^"]*)".*/\1/')
+          if [ -z "$csp_nonce" ] || [ "$csp_nonce" != "$page_nonce" ]; then
+            fail "the script nonce on /login does not match the Content-Security-Policy header (header has $([ -n "$csp_nonce" ] && echo one || echo none), page has $([ -n "$page_nonce" ] && echo one || echo none))"
+          fi
+
+          # The browser must not refuse a password the server would accept (login allows any length up to 200).
+          if grep -q 'id="password"[^>]*minlength' "$page"; then fail "/login still carries a client-side password length floor"; fi
+          grep -q 'id="authForm" method="post" novalidate' "$page" || fail "/login form is missing its novalidate marker"
+          grep -q 'id="submitBtn"' "$page" || fail "/login has no submit button id"
+
+          # The endpoint the button posts to must answer with JSON. An empty body fails validation before any
+          # account is looked at, so this sends no credentials and changes nothing.
+          code=$(curl -sS -o "$body" -D "$headers" -w '%{http_code}' --max-time 30 -X POST \
+                 -H 'Content-Type: application/json' -H 'Accept: application/json' -d '{}' "$SITE_URL/api/login" 2>/dev/null) || code=000
+          ctype=$(tr -d '\r' < "$headers" | grep -i '^content-type:' | head -1 | cut -d' ' -f2-)
+          if [ "$code" != 422 ] && [ "$code" != 429 ]; then fail "POST /api/login with an empty body returned $code ($ctype), expected 422"; fi
+          case "$ctype" in application/json*) ;; *) fail "POST /api/login answered '$ctype', not JSON";; esac
+          grep -q '"errors"' "$body" || fail "POST /api/login did not return a validation body"
+
+          rm -f "$headers" "$page" "$body"
+          if [ "$failures" -ne 0 ]; then
+            echo "::error title=Sign-in probe failed::$failures check(s) did not match expectations."
+            exit 1
+          fi
+          echo "Sign-in looks healthy: nonce matches, no client-side password floor, /api/login answers JSON."
+
+      - name: Check the TinyMCE loader and the Content-Security-Policy it needs
+        shell: bash
+        run: |
+          set -uo pipefail
+          failures=0
+          seen=""
+          headers="$(mktemp)"; body="$(mktemp)"
+          fail() { failures=$((failures + 1)); echo "::error title=Rich-text probe::$1"; }
+
+          # The loader itself: pinned version, jsDelivr, release hash, no API key.
+          code=$(curl -sS -o "$body" -D "$headers" -w '%{http_code}' --max-time 30 "$SITE_URL/assets/rich-text.js?_smoke=$RANDOM$RANDOM" 2>/dev/null) || code=000
+          if [ "$code" != 200 ]; then fail "GET /assets/rich-text.js returned $code"; fi
+          grep -q "var VERSION = '6.8.3';" "$body" || fail "the loader is not pinned to TinyMCE 6.8.3"
+          grep -q "https://cdn.jsdelivr.net/npm/tinymce@" "$body" || fail "the loader does not load the editor from jsDelivr"
+          grep -q "s.integrity = INTEGRITY;" "$body" || fail "the loader does not check the editor against its release hash"
+          if grep -q "api_key\|license_key" "$body"; then fail "the loader refers to an API key"; fi
+          seen="loader=$code"
+
+          # Pages with text areas ship the loader and may load the editor; every other page keeps the tight policy.
+          check_page() {   # <path> <yes|no: may the page load the editor?>
+            local path="$1" want="$2" code csp html script_src style_src
+            code=$(curl -sS -o "$body" -D "$headers" -w '%{http_code}' --max-time 30 "$SITE_URL$path?_smoke=$RANDOM$RANDOM" 2>/dev/null) || code=000
+            csp=$(tr -d '\r' < "$headers" | grep -i '^content-security-policy:' | head -1 || true)
+            html=$(grep -c 'assets/rich-text.js' "$body" || true)
+            script_src=$(printf '%s' "$csp" | grep -c "script-src[^;]*https://cdn\.jsdelivr\.net" || true)
+            style_src=$(printf '%s' "$csp" | grep -c "style-src[^;]*https://cdn\.jsdelivr\.net" || true)
+            if [ "$code" != 200 ]; then fail "GET $path returned $code"; return; fi
+            if [ "$want" = yes ]; then
+              [ "${html:-0}" -ge 1 ] || fail "$path does not load assets/rich-text.js"
+              [ "${script_src:-0}" -ge 1 ] || fail "$path does not allow the editor in script-src"
+              [ "${style_src:-0}" -ge 1 ] || fail "$path does not allow the editor skin in style-src"
+            else
+              [ "${html:-0}" -eq 0 ] || fail "$path unexpectedly loads assets/rich-text.js"
+              if printf '%s' "$csp" | grep -qi 'jsdelivr'; then fail "$path allows jsDelivr although it has no text area"; fi
+            fi
+            seen="$seen $path=$code/loader-$html/script-$script_src/style-$style_src"
+          }
+          check_page /dashboard yes
+          check_page /admin yes
+          check_page /contact yes
+          check_page /privacy/request yes
+          check_page / no
+          check_page /login no
+
+          rm -f "$headers" "$body"
+          echo "::notice title=Rich-text probe::$seen"
+          if [ "$failures" -ne 0 ]; then
+            echo "::error title=Rich-text probe failed::$failures check(s) did not match expectations."
+            exit 1
+          fi
+          echo "Rich text looks healthy: the loader is served and only the pages with text areas allow jsDelivr."
+
+      - name: Check the RADIUS bridge token
+        shell: bash
+        env:
+          TOKEN: ${{ secrets.ACCESS_CONTROL_TOKEN }}
+        run: |
+          set -uo pipefail
+          failures=0
+          headers="$(mktemp)"; body="$(mktemp)"
+          fail() { failures=$((failures + 1)); echo "::error title=RADIUS bridge probe::$1"; }
+          post() {   # extra curl arguments; prints the HTTP code, leaves the answer in $body
+            curl -sS -o "$body" -D "$headers" -w '%{http_code}' --max-time 30 -X POST \
+                 -H 'Content-Type: application/json' -H 'Accept: application/json' "$@" \
+                 "$SITE_URL/api/radius/authorize" 2>/dev/null || echo 000
+          }
+
+          # Without the token the bridge must stay closed.
+          code=$(post -d '{}')
+          if [ "$code" != 401 ]; then fail "POST /api/radius/authorize without a token returned $code, expected 401"; fi
+          seen="no-token=$code"
+
+          if [ -z "${TOKEN:-}" ]; then
+            echo "::notice title=RADIUS bridge::ACCESS_CONTROL_TOKEN is not a GitHub secret yet, so only the closed bridge was checked ($seen)."
+          else
+            # With the token the request is authenticated and an empty Access-Request is answered with a reject (HTTP 200).
+            code=$(post -H "Authorization: Bearer $TOKEN" -d '{}')
+            if [ "$code" = 401 ] || [ "$code" = 403 ]; then
+              fail "the live site does not accept the ACCESS_CONTROL_TOKEN secret (HTTP $code): it is not set in public_html/.env, or the value there differs from the GitHub secret"
+            elif [ "$code" != 200 ]; then
+              fail "POST /api/radius/authorize with the token returned $code, expected 200"
+            fi
+            seen="$seen with-token=$code"
+            echo "::notice title=RADIUS bridge::bridge answers ($seen)."
+          fi
+
+          rm -f "$headers" "$body"
+          if [ "$failures" -ne 0 ]; then
+            echo "::error title=RADIUS bridge probe failed::$failures check(s) did not match expectations."
+            exit 1
+          fi
+          echo "RADIUS bridge looks healthy."

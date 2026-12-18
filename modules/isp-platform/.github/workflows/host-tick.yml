@@ -1,0 +1,49 @@
+name: Host scheduler tick
+
+# Stand-in for the per-minute cron entry of docs/OPERATIONS.md §1 (hPanel → Cron Jobs). Every five minutes it reads
+# CRON_TOKEN from the live .env over FTPS (never printed) and runs the scheduler through
+# POST /api/system/scheduler. Read-only on the host.
+#
+# It is a stopgap: five-minute granularity, GitHub can delay a scheduled run, and every run costs about one Actions
+# minute (288 runs a day, roughly 8,600 a month). Add the cron entry, then switch this workflow off
+# (Actions → Host scheduler tick → … → Disable workflow). The daily off-host copy (host-backup.yml) stays on.
+
+on:
+  schedule:
+    # Minutes 3, 8, 13 … 58: the same five-minute cadence, clear of the top of the hour, when GitHub's scheduler is
+    # busiest and queued runs are most often delayed or dropped.
+    - cron: '3-58/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      query:
+        description: 'Optional scheduler query, e.g. "backup=1" to write a database dump now, "snapshots=1" to capture every router configuration now'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: host-tick
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    name: Run the scheduler on the live host
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FTP_HOST: ${{ vars.HOSTINGER_FTP_SERVER || vars.FTP_SERVER || secrets.HOSTINGER_FTP_SERVER || secrets.FTP_SERVER }}
+      FTP_USERNAME: ${{ vars.HOSTINGER_FTP_USERNAME || vars.FTP_USERNAME || secrets.HOSTINGER_FTP_USERNAME || secrets.FTP_USERNAME }}
+      FTP_PASSWORD: ${{ secrets.HOSTINGER_FTP_PASSWORD || secrets.FTP_PASSWORD }}
+      FTP_PORT: ${{ vars.HOSTINGER_FTP_PORT || vars.FTP_PORT || secrets.HOSTINGER_FTP_PORT || secrets.FTP_PORT || '21' }}
+      FTP_DIR: ${{ vars.HOSTINGER_FTP_DIR || secrets.HOSTINGER_FTP_DIR || vars.FTP_DIR || secrets.FTP_DIR || './public_html/' }}
+      SITE_URL: ${{ vars.SITE_URL || secrets.SITE_URL }}
+      SCHEDULER_QUERY: ${{ inputs.query }}
+    steps:
+      - name: Check out the helper script
+        uses: actions/checkout@v4
+
+      - name: Run the host scheduler
+        run: python3 .github/deploy/host-tick.py tick

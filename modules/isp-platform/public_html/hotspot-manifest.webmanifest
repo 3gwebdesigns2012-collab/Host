@@ -1,0 +1,15 @@
+{
+  "name": "RemitOva Wi-Fi portal",
+  "short_name": "Wi-Fi",
+  "description": "Buy a bundle, check your session, top up and download receipts for this hotspot.",
+  "start_url": "/",
+  "scope": "/connect/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f7ff",
+  "theme_color": "#071b57",
+  "lang": "en",
+  "icons": [
+    { "src": "/assets/remitova-logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

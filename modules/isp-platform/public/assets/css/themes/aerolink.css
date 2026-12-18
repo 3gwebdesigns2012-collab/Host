@@ -1,0 +1,51 @@
+/* Theme: Aerolink */
+:root {
+  --theme-primary: #0284c7;
+  --theme-secondary: #38bdf8;
+  --theme-bg: #071321;
+  --theme-card: #0e233d;
+  --theme-border: rgba(2, 132, 199, 0.4);
+  --theme-radius: 12px;
+  --theme-shadow: 0 6px 18px rgba(2, 132, 199, 0.2);
+}
+
+body.theme-aerolink {
+  background: var(--theme-bg);
+  color: #f8fafc;
+}
+
+.theme-aerolink .portal-header {
+  border-bottom: 1px solid var(--theme-border);
+  background: var(--theme-card);
+}
+
+.theme-aerolink .package-card {
+  background: var(--theme-card);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius);
+  box-shadow: var(--theme-shadow);
+  transition: transform 0.2s, border-color 0.2s;
+}
+
+.theme-aerolink .package-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--theme-primary);
+}
+
+.theme-aerolink .btn-pay {
+  background: linear-gradient(135deg, var(--theme-primary), var(--theme-secondary));
+  color: #ffffff;
+  border-radius: var(--theme-radius);
+  border: none;
+  font-weight: 700;
+}
+
+.theme-aerolink .btn-pay:hover {
+  opacity: 0.92;
+}
+
+.theme-aerolink .badge-featured {
+  background: var(--theme-primary);
+  color: #ffffff;
+  font-weight: 700;
+}

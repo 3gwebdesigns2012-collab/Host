@@ -1,0 +1,3757 @@
+openapi: 3.1.0
+info:
+  title: NetBill Kenya API
+  version: 0.5.0
+  description: >-
+    API reference for the current migration foundation. This describes implemented route
+    surfaces only; it is not a declaration that all NetBill v4 prompt modules are complete.
+servers:
+  - url: https://{host}
+    variables:
+      host:
+        default: example.co.ke
+security: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Sanctum token or client session token (endpoint-dependent)
+    cronToken:
+      type: http
+      scheme: bearer
+      description: CRON_TOKEN shared with detect.php?cron=1; minimum 32 characters
+    webhookSignature:
+      type: apiKey
+      in: header
+      name: X-Snap-Signature
+  schemas:
+    Error:
+      type: object
+      properties:
+        message: { type: string }
+    Package:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        speed_mbps: { type: integer }
+        price_minor: { type: integer, description: Amount in minor currency units }
+        currency: { type: string, example: KES }
+        validity_minutes: { type: integer }
+    PaymentStatus:
+      type: object
+      properties:
+        reference: { type: string }
+        status: { type: string, enum: [pending, processing, succeeded, expired, failed, reversed] }
+        session_token: { type: string, description: Returned to the buyer at checkout; keep secret }
+    ClientSession:
+      type: object
+      properties:
+        status: { type: string }
+        paid_until: { type: [string, 'null'], format: date-time }
+        bytes_in: { type: integer }
+        bytes_out: { type: integer }
+paths:
+  /api/reseller/workspaces:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List active reseller memberships available to this account for workspace selection; reseller APIs accept X-Reseller-ID
+      responses:
+        '200': { description: Active memberships and roles }
+        '403': { description: Account role cannot use reseller workspace APIs }
+  /api/otp/send:
+    post:
+      summary: Resend a unified verification code with per-account cooldown and rate limit
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [user_id], properties: { user_id: { type: integer } } }
+      responses:
+        '202': { description: Enumeration-safe resend result }
+        '429': { description: Resend rate limit exceeded }
+  /api/otp/verify:
+    post:
+      summary: Verify the six-digit account code and issue an authenticated token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [user_id, code], properties: { user_id: { type: integer }, code: { type: string, pattern: '^[0-9]{6}$' } } }
+      responses:
+        '200': { description: Verified account and bearer token }
+        '422': { description: Invalid, expired, or locked verification code }
+  /api/access/authorize:
+    post:
+      summary: Check whether an unexpired paid session is authorized for application-side access
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [session_token], properties: { session_token: { type: string, maxLength: 512 } } }
+      responses:
+        '200': { description: Authorization boolean; does not enforce packets at a router }
+        '401': { description: Invalid access-control token }
+  /api/logout:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Revoke the current Sanctum token
+      responses:
+        '200': { description: Current token revoked }
+  /api/auth/2fa/setup:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Begin TOTP enrollment and return a one-time authenticator secret
+      responses:
+        '200': { description: TOTP secret and provisioning URI }
+  /api/auth/2fa/confirm:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Verify a TOTP code and enable two-factor authentication
+      responses:
+        '200': { description: TOTP enabled; recovery codes returned once }
+        '422': { description: Invalid TOTP code }
+  /api/auth/2fa/disable:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Disable TOTP after validating the current authenticator code
+      responses:
+        '200': { description: TOTP disabled }
+        '422': { description: Invalid TOTP code }
+  /api/admin/summary:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Return main-admin platform counts and monthly recurring revenue
+      responses:
+        '200': { description: Platform summary }
+        '403': { description: Main-admin TOTP required }
+  /api/admin/platform/billing-credentials:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Platform M-Pesa collection credentials summary (secrets never returned)
+      responses:
+        '200': { description: configured, environment, short_code, paybill_number }
+        '403': { description: Main-admin TOTP required }
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Store encrypted Daraja STK credentials used to collect platform subscription fees
+      responses:
+        '200': { description: Saved summary }
+        '422': { description: consumer_key, consumer_secret, short_code and passkey are required }
+        '403': { description: Main-admin TOTP required }
+  /api/admin/platform-invoices:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List platform subscription invoices with reseller name and payment details
+      parameters:
+        - { name: status, in: query, schema: { type: string } }
+        - { name: per_page, in: query, schema: { type: integer, default: 50 } }
+      responses:
+        '200': { description: Paginated invoices }
+        '403': { description: Main-admin TOTP required }
+  /api/admin/platform-invoices/{id}/mark-paid:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Confirm a Paybill payment claim (or a manual payment) and extend the subscription
+      responses:
+        '200': { description: Invoice marked paid, subscription extended }
+        '404': { description: Invoice not found }
+        '409': { description: Invoice already paid or cancelled }
+        '403': { description: Main-admin TOTP required }
+  /api/reseller/subscription:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller platform subscription overview with invoices, payment options and the platform packages the reseller can choose (plans with price, period, limits and features; the current one flagged)
+      responses:
+        '200': { description: subscription, plans, invoices, payment options }
+        '403': { description: Not a member of a reseller }
+  /api/reseller/subscription/invoices/{id}/pay:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Request an M-Pesa STK push for a platform invoice (manager only)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string, description: M-Pesa number to push, 07... or 254... }
+      responses:
+        '202': { description: Push sent, invoice processing }
+        '403': { description: Agents cannot pay }
+        '404': { description: Invoice not found for this reseller }
+        '409': { description: Platform M-Pesa not configured or invoice not payable }
+  /api/reseller/subscription/invoices/{id}/paid-via-paybill:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Record an M-Pesa Paybill payment code for a platform invoice (manager only)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: Invoice pending_verification }
+        '403': { description: Agents cannot pay }
+        '404': { description: Invoice not found for this reseller }
+        '409': { description: Invoice already paid or already claimed }
+  /api/platform/mpesa/callback:
+    post:
+      security: []
+      summary: Daraja STK callback for platform subscription payments (amount and phone verified)
+      responses:
+        '200': { description: ResultCode 0 accepted, 1 ignored }
+  /api/radius/authorize:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: FreeRADIUS rlm_rest authorize hook - verifies the derived router account credentials and returns control and reply attribute lists (Session-Timeout, Mikrotik-Rate-Limit, WISPR bandwidth, Reply-Message)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                User-Name: { type: string, description: 'nb-s{session_id}' }
+                User-Password: { type: string }
+                Calling-Station-Id: { type: string }
+                NAS-IP-Address: { type: string }
+      responses:
+        '200': { description: authorized true or false with control and reply attributes }
+        '401': { description: Bridge token missing or wrong }
+  /api/radius/post-auth:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: FreeRADIUS rlm_rest post-auth hook - binds the session to the router that served it and records the framed IP address
+      responses:
+        '200': { description: post-auth true }
+        '401': { description: Bridge token missing or wrong }
+  /api/radius/acct:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: FreeRADIUS rlm_rest accounting hook with standard Acct-* attribute names; updates counters, expires on Stop, revokes when the payment is no longer valid
+      responses:
+        '200': { description: accepted, authorized, disconnect_required }
+        '401': { description: Bridge token missing or wrong }
+        '403': { description: Start for a session that is no longer authorized }
+        '422': { description: Validation error }
+  /api/reseller/routers/{id}/snapshots:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Configuration snapshots of one router (newest first, with object counts)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: router and snapshots }
+        '404': { description: Router not found for this reseller }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Capture the router configuration (/export, secrets masked); stores a new snapshot only when the content hash changed unless force is set
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                force: { type: boolean }
+      responses:
+        '201': { description: Snapshot stored, created true }
+        '200': { description: No change, created false }
+        '404': { description: Router not found for this reseller }
+        '422': { description: No API credentials, empty or refused export }
+        '502': { description: Router unreachable }
+  /api/reseller/routers/{id}/snapshots/diff:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Line-level difference between two snapshots of a router
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: from, in: query, required: true, schema: { type: integer } }
+        - { name: to, in: query, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: from, to and diff with added, removed, unchanged }
+        '404': { description: Router or snapshot not found }
+  /api/reseller/routers/{id}/snapshots/{snapshot}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Download a snapshot as an .rsc text file (secrets masked by hide-sensitive)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: snapshot, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: text/plain attachment }
+        '404': { description: Router or snapshot not found }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Delete one snapshot (manager only)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: snapshot, in: path, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: deleted }
+        '404': { description: Router or snapshot not found }
+        '403': { description: Manager role required }
+  /api/reseller/preferences:
+    get:
+      tags: [Reseller]
+      summary: Console preferences - the reseller's console theme (12.06)
+      responses:
+        '200':
+          description: Theme in force (light by default) and the themes the console supports.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  theme: { type: string, enum: [light, dark] }
+                  themes: { type: array, items: { type: string } }
+        '401': { description: invalid or missing bearer token }
+    put:
+      tags: [Reseller]
+      summary: Change the console theme (manager only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [theme]
+              properties:
+                theme: { type: string, enum: [light, dark] }
+      responses:
+        '200': { description: Saved. }
+        '403': { description: not a manager of the active workspace }
+        '422': { description: theme missing or not light/dark }
+        '401': { description: invalid or missing bearer token }
+  /api/reseller/payment-aggregators:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Aggregator adapters (PayHero, Paystack, IntaSend, iotec, Kopo Kopo) with required credentials, callback URL and readiness for this reseller (never the secrets)
+      responses:
+        '200': { description: aggregators list and note }
+  /api/webhooks/{provider}:
+    post:
+      security: []
+      summary: Callback from a config-described aggregator (provider = payhero, paystack, intasend, iotec, kopokopo); reseller-scoped, authenticated per profile (HMAC of the raw body or callback token), normalised and applied by the shared payment state machine
+      parameters:
+        - { name: provider, in: path, required: true, schema: { type: string } }
+        - { name: scope, in: query, required: true, schema: { type: string }, description: reseller slug }
+        - { name: token, in: query, required: false, schema: { type: string }, description: callback token for providers without a documented signature scheme }
+      responses:
+        '202': { description: received and applied (or duplicate) }
+        '401': { description: invalid signature or token, or the reseller has not configured the method }
+        '404': { description: unknown provider }
+        '501': { description: missing scope }
+  /api/banks:
+    get:
+      security: []
+      summary: Kenyan bank Lipa-na-M-Pesa Paybill catalogue (name, paybill number, account rule) for business customers paying by bank transfer
+      responses:
+        '200': { description: banks list and a note }
+  /api/admin/plans:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List available platform subscription plans
+      responses:
+        '200': { description: Platform plans }
+        '403': { description: Main-admin TOTP required }
+  /api/admin/sms/providers:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List platform SMS providers without returning credentials
+      responses:
+        '200': { description: Provider names and enabled states }
+        '403': { description: Main-admin TOTP required }
+  /api/admin/sms/providers/{provider}:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Save encrypted platform SMS-provider credentials
+      parameters:
+        - { in: path, name: provider, required: true, schema: { type: string, enum: [vertext, africas_talking] } }
+      responses:
+        '200': { description: Credentials stored; secret values are not returned }
+        '422': { description: Invalid provider credentials }
+  /api/admin/sms/active-sender:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Switch the active platform SMS sender
+      responses:
+        '200': { description: Platform sender changed and audited }
+  /api/admin/sms/test:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Send a rate-limited platform SMS test
+      responses:
+        '200': { description: Test send result }
+        '422': { description: No active platform provider }
+  /api/admin/sms/balance:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Query the configured platform SMS balance when supported by provider
+      responses:
+        '200': { description: Provider balance response }
+        '501': { description: Active provider does not support balance lookup }
+  /api/admin/whatsapp/settings:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Platform-wide fallback WhatsApp channel (main admin, 2FA enrolled)
+      responses:
+        '200': { description: Channel settings without secrets }
+        '403': { description: Not a main admin or two-factor not enrolled }
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Save the platform fallback WhatsApp channel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [provider], properties: { provider: { type: string, enum: [whatsapp_meta, whatsapp_africastalking] }, enabled: { type: boolean }, is_active: { type: boolean }, access_token: { type: string }, phone_number_id: { type: string }, template_name: { type: string }, template_language: { type: string }, template_params: { type: string }, api_key: { type: string }, username: { type: string }, wa_number: { type: string } } }
+      responses:
+        '200': { description: Saved settings }
+        '403': { description: Not a main admin }
+        '422': { description: Validation failed }
+  /api/admin/payment-methods:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List global payment catalog methods and switch state
+      responses:
+        '200': { description: Global payment method catalog }
+  /api/admin/resellers/{resellerId}/subscription:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Assign a platform plan and create a pending reseller invoice
+      parameters:
+        - { in: path, name: resellerId, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: Subscription assignment and invoice created }
+        '404': { description: Reseller or plan not found }
+  /api/admin/resellers/{resellerId}/status:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Change reseller subscription status with audit record
+      parameters:
+        - { in: path, name: resellerId, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: Status updated }
+  /api/reseller/summary:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Return tenant-scoped reseller dashboard counts
+      parameters:
+        - { in: header, name: X-Reseller-ID, schema: { type: integer } }
+      responses:
+        '200': { description: Reseller summary }
+  /api/reseller/snapcashpay/rates:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Query SnapCashPay conversion rates
+      responses:
+        '200': { description: Provider rates }
+  /api/reseller/snapcashpay/accounts/lookup:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Look up a SnapCashPay payout account for an authorized manager
+      responses:
+        '200': { description: Provider account lookup response }
+  /api/reseller/snapcashpay/transactions:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List tenant SnapCashPay transactions with provider-supported filters
+      responses:
+        '200': { description: Provider transaction list }
+  /api/reseller/reports/payments.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Export tenant billing payments over a validated date range as formula-safe CSV
+      parameters:
+        - { in: header, name: X-Reseller-ID, schema: { type: integer } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Billing payment CSV }
+  /api/reseller/sms/providers:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List tenant SMS providers without returning credentials
+      responses:
+        '200': { description: Provider states }
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Save encrypted credentials for one tenant SMS provider
+      responses:
+        '200': { description: Provider configured }
+        '422': { description: Invalid provider credentials }
+  /api/reseller/sms/providers/{provider}:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Configure an encrypted tenant SMS provider
+      parameters:
+        - { in: path, name: provider, required: true, schema: { type: string, enum: [vertext, africas_talking] } }
+      responses:
+        '200': { description: Provider configured }
+  /api/reseller/sms/active-sender:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Activate a configured tenant SMS provider
+      responses:
+        '200': { description: Active sender changed and audited }
+  /api/reseller/sms/send:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Send rate-limited SMS to a validated recipient batch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [to, message], properties: { to: { type: array, minItems: 1, maxItems: 500, items: { type: string } }, message: { type: string, maxLength: 1000 }, campaign: { type: string, maxLength: 120 } } }
+      responses:
+        '202': { description: Messages accepted by the active provider }
+        '502': { description: Provider delivery failed }
+  /api/reseller/notifications/templates:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List notification templates (reseller override or default) with variables and description
+      responses:
+        '200': { description: Templates keyed by event }
+  /api/reseller/notifications/templates/{event}:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Override a template (manager) — partial patch; empty WhatsApp body falls back to the SMS body
+      parameters: [{ name: event, in: path, required: true, schema: { type: string, enum: [payment_receipt, voucher_issued, session_expiry_reminder, suspension_notice, welcome] } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { enabled: { type: boolean }, sms_body: { type: string, maxLength: 480 }, whatsapp_body: { type: string, maxLength: 1000 } } }
+      responses:
+        '200': { description: Saved template }
+        '403': { description: Membership cannot manage notifications }
+        '404': { description: Unknown event }
+        '422': { description: Empty patch or validation failed }
+  /api/reseller/notifications/templates/{event}/reset:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Delete the override and return to the catalog default (manager)
+      parameters: [{ name: event, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: Default template }
+        '403': { description: Membership cannot manage notifications }
+  /api/reseller/notifications/preview:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Render bodies with sample values (unknown placeholders removed)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [event], properties: { event: { type: string }, sms_body: { type: string }, whatsapp_body: { type: string } } }
+      responses:
+        '200': { description: Rendered SMS and WhatsApp text plus placeholders used }
+        '422': { description: Unknown event }
+  /api/reseller/whatsapp/settings:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: WhatsApp channel settings (provider, source, configured/active flags, Meta template info — never secrets)
+      responses:
+        '200': { description: Settings }
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Save the reseller WhatsApp channel (manager); secrets are write-only and omitted fields keep stored values
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [provider], properties: { provider: { type: string, enum: [whatsapp_meta, whatsapp_africastalking] }, enabled: { type: boolean }, is_active: { type: boolean }, access_token: { type: string }, phone_number_id: { type: string }, template_name: { type: string }, template_language: { type: string }, template_params: { type: string }, api_key: { type: string }, username: { type: string }, wa_number: { type: string } } }
+      responses:
+        '200': { description: Saved settings }
+        '403': { description: Membership cannot manage notifications }
+        '422': { description: Validation failed }
+  /api/reseller/whatsapp/test:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Send a WhatsApp test message to one Kenyan mobile number (operator); result is written to the SMS ledger
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [to], properties: { to: { type: string } } }
+      responses:
+        '202': { description: Accepted by the provider }
+        '422': { description: Invalid number }
+        '502': { description: Channel inactive or provider rejected the message; per-recipient details in results }
+  /api/reseller/reports/revenue/breakdown:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Collected revenue (succeeded payments) grouped by router, sales point, package, payment method, hour of day or weekday
+      parameters:
+        - { name: group_by, in: query, required: true, schema: { type: string, enum: [router, sales_point, package, provider, hour, weekday] } }
+        - { name: from, in: query, required: false, schema: { type: string, format: date } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Rows (label, payment_count, collected_minor) sorted by collected revenue (hours/weekdays chronologically), totals and the available dimensions }
+        '422': { description: Unknown dimension or range over 366 days }
+  /api/reseller/reports/revenue/breakdown.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Same breakdown as safe CSV (period, dimension, label, payment_count, collected_minor)
+      parameters:
+        - { name: group_by, in: query, required: true, schema: { type: string, enum: [router, sales_point, package, provider, hour, weekday] } }
+        - { name: from, in: query, required: false, schema: { type: string, format: date } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date } }
+      responses:
+        '200': { description: text/csv attachment }
+        '422': { description: Unknown dimension }
+  /api/reseller/reports/top:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Best-selling bundles, takings by hour with the peak hour, top clients and revenue per router for the period
+      parameters:
+        - { name: from, in: query, required: false, schema: { type: string, format: date } }
+        - { name: to, in: query, required: false, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Ranked lists for the period }
+  /api/reseller/routers/transfer:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Bulk transfer (manager) — repoints the primary router of many sessions and provisions them on the target
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [to_router_id], properties: { to_router_id: { type: integer }, from_router_id: { type: integer, nullable: true }, client_ids: { type: array, items: { type: integer }, maxItems: 500 }, all: { type: boolean }, include_ended: { type: boolean } } }
+      responses:
+        '200': { description: Transferred count, provisioning outcomes on the target and the target router }
+        '403': { description: Membership cannot manage the network }
+        '404': { description: Router or client not found for this tenant }
+        '422': { description: Same source/target, empty selection or no matching sessions }
+  /api/admin/retention:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Effective data-retention windows and what the next reconcile pass would prune (main admin, 2FA enrolled)
+      responses:
+        '200': { description: policy_days, purgeable_now, note }
+        '403': { description: Not a main admin }
+  /api/admin/fraud:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Fraud signals across resellers for a window (main admin, 2FA enrolled) - rapid double payments (same customer and amount within two minutes), customers repeating the same amount, phones with a high failure rate, webhooks with invalid signatures, per-reseller risk level
+      parameters:
+        - { in: query, name: hours, schema: { type: integer, minimum: 1, maximum: 720, default: 24 } }
+      responses:
+        '200': { description: 'window_hours, summary, rapid_double_payments, repeat_amount_customers, failure_velocity, invalid_webhooks, reseller_risk, note' }
+        '403': { description: Not a main admin or 2FA not enrolled }
+        '422': { description: hours out of range }
+  /api/admin/plans/{planId}:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Edit a platform plan - price, period, availability and the plan-to-limit matrix (clients, sales points, routers, sms_monthly; null removes a limit so the platform default applies). Effective immediately for every reseller on the plan (1.08)
+      parameters:
+        - { in: path, name: planId, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 120 }
+                price_minor: { type: integer, minimum: 0 }
+                currency: { type: string, enum: [KES, UGX] }
+                billing_period: { type: string, enum: [monthly, annual] }
+                enabled: { type: boolean }
+                limits:
+                  type: object
+                  properties:
+                    clients: { type: [integer, 'null'], minimum: 0 }
+                    sales_points: { type: [integer, 'null'], minimum: 0 }
+                    routers: { type: [integer, 'null'], minimum: 0 }
+                    sms_monthly: { type: [integer, 'null'], minimum: 0 }
+      responses:
+        '200': { description: Updated plan row (limits as a JSON string) }
+        '403': { description: Not a main admin or 2FA not enrolled }
+        '404': { description: Plan not found }
+        '422': { description: Unknown limit key or invalid value }
+  /api/reseller/campaigns:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List bulk/scheduled campaigns with delivery counts and the audience labels
+      responses:
+        '200': { description: Campaigns (newest first, max 100) }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Create a campaign (manager); delivered immediately without scheduled_at, otherwise by the notification pass when due
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name, message, audience], properties: { name: { type: string, maxLength: 120 }, message: { type: string, maxLength: 1000 }, audience: { type: string, enum: [all, active, expiring, expired, inactive] }, channels: { type: string, enum: [sms, whatsapp, both] }, scheduled_at: { type: string, format: date-time, nullable: true } } }
+      responses:
+        '201': { description: Campaign (status done/partial/failed when immediate, scheduled otherwise) }
+        '403': { description: Membership cannot manage notifications }
+        '422': { description: Validation failed }
+  /api/reseller/campaigns/audience:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Preview how many distinct recipients an audience has right now
+      parameters: [{ name: audience, in: query, required: true, schema: { type: string, enum: [all, active, expiring, expired, inactive] } }]
+      responses:
+        '200': { description: Audience and count }
+        '422': { description: Unknown audience }
+  /api/reseller/campaigns/{id}/cancel:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Cancel a campaign that has not started yet (manager); running/finished campaigns are returned unchanged
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+      responses:
+        '200': { description: Campaign }
+        '403': { description: Membership cannot manage notifications }
+        '404': { description: Campaign not found }
+  /api/reseller/tickets/{id}:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Respond to or update a tenant support ticket
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+        - { in: header, name: X-Reseller-ID, schema: { type: integer } }
+      responses:
+        '200': { description: Ticket updated and audited }
+        '404': { description: Ticket not found in selected tenant }
+  /api/reseller/clients/{clientId}/checkout:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Start idempotent SnapCashPay package checkout for a tenant client
+      parameters:
+        - { in: path, name: clientId, required: true, schema: { type: integer } }
+        - { in: header, name: X-Reseller-ID, schema: { type: integer } }
+        - { in: header, name: Idempotency-Key, required: true, schema: { type: string } }
+      responses:
+        '202': { description: Provider request accepted; access waits for a verified callback }
+        '422': { description: Package, provider, or checkout data invalid }
+  /api/reseller/clients/{clientId}/mpesa-stk:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Request an idempotent M-Pesa Daraja STK push for a tenant client
+      parameters:
+        - { in: path, name: clientId, required: true, schema: { type: integer } }
+        - { in: header, name: X-Reseller-ID, schema: { type: integer } }
+        - { in: header, name: Idempotency-Key, required: true, schema: { type: string } }
+      responses:
+        '202': { description: STK request accepted; access waits for verified amount and phone callback checks }
+        '422': { description: Invalid credentials, phone, or package price }
+  /api/health:
+    get:
+      summary: Application and database health
+      responses:
+        '200': { description: Healthy }
+        '503': { description: Degraded }
+  /api/system/scheduler:
+    post:
+      security: [{ cronToken: [] }]
+      summary: Run the minute-scale scheduler over HTTPS for hosts without CLI cron (platform:reconcile + router:sync); returns exit codes only
+      responses:
+        '200': { description: Both commands ran }
+        '401': { description: Missing or wrong CRON_TOKEN bearer }
+        '404': { description: CRON_TOKEN is not configured (fewer than 32 characters) }
+  /api/register:
+    post:
+      summary: Register a reseller account, reject passwords found in breach corpus, and request unified email/SMS OTP
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, phone, password, password_confirmation]
+              properties:
+                name: { type: string }
+                email: { type: string, format: email }
+                phone: { type: string }
+                password: { type: string, minLength: 12 }
+                password_confirmation: { type: string }
+      responses:
+        '201': { description: Account created; verify code before access }
+        '422': { description: Validation error or breached password rejected }
+        '503': { description: Breach-check provider temporarily unavailable }
+  /api/login:
+    post:
+      summary: Password login; may require account OTP or TOTP challenge
+      responses:
+        '200': { description: Signed-in bearer token (default validity seven days; configured by SANCTUM_TOKEN_EXPIRATION) }
+        '202': { description: Two-factor challenge required }
+        '401': { description: Invalid credentials }
+        '403': { description: main_admin accounts must use POST /api/admin/login (admin_login=true) }
+        '429': { description: Login throttled by IP and normalized email }
+  /api/admin/login:
+    post:
+      summary: Platform-owner sign-in (separate from /api/login). Only main_admin accounts are accepted; other roles receive the same error to prevent enumeration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [email, password], properties: { email: { type: string, format: email, maxLength: 190 }, password: { type: string, maxLength: 200 } } }
+      responses:
+        '200': { description: Password accepted. Either mfa_required with a challenge (2FA already enrolled) or two_factor_enrolment_required with a short-lived token limited to the 2FA endpoints }
+        '401': { description: Invalid administrator email or password }
+        '429': { description: Administrator login throttled by IP and normalized email }
+  /api/admin/session:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Profile of the signed-in platform administrator plus enrolment state and the page to continue to
+      responses:
+        '200': { description: Administrator profile, two_factor_enabled and redirect target }
+        '403': { description: Token does not belong to a main_admin account }
+  /api/admin/2fa/enrol:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Confirm the mandatory first-time TOTP enrolment for a platform administrator and swap the limited enrolment token for a full console token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [code], properties: { code: { type: string, pattern: '^[0-9]{6}$' } } }
+      responses:
+        '200': { description: Two-factor enabled; full console token and one-time recovery codes returned }
+        '403': { description: Not a main_admin account }
+        '409': { description: Two-factor already enabled or no setup secret requested yet }
+        '422': { description: Invalid authenticator code }
+  /api/contact:
+    post:
+      summary: Public contact form (/contact). Stores the enquiry for the platform team
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name, phone, email, topic, message], properties: { name: { type: string, maxLength: 120 }, phone: { type: string, minLength: 7, maxLength: 32 }, email: { type: string, format: email, maxLength: 190 }, topic: { type: string, maxLength: 80 }, area: { type: string, maxLength: 80 }, message: { type: string, minLength: 10, maxLength: 4000 } } }
+      responses:
+        '201': { description: Message stored }
+        '422': { description: Validation failed }
+        '429': { description: Too many messages from this IP }
+  /api/account/password:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Change the authenticated user's password and revoke other active API sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [current_password, password, password_confirmation], properties: { current_password: { type: string, maxLength: 200 }, password: { type: string, minLength: 12, maxLength: 200 }, password_confirmation: { type: string, maxLength: 200 } } }
+      responses:
+        '200': { description: Password changed; current session retained and other sessions revoked }
+        '422': { description: Current password incorrect or new password invalid }
+        '429': { description: Too many password-change requests }
+        '503': { description: Breach-check provider temporarily unavailable }
+  /api/account/tokens:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List the authenticated account's recent API sessions without exposing token secrets
+      responses:
+        '200': { description: Session metadata including effective expiry and current-session flag }
+        '403': { description: Main-admin must enroll in TOTP before managing sessions }
+  /api/account/tokens/{id}:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Revoke one of the authenticated account's other API sessions
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: Session revoked and audited }
+        '404': { description: Session does not belong to this account }
+        '422': { description: Current session must be ended using sign out }
+  /api/auth/social/providers:
+    get:
+      summary: Providers the administrator has switched on and fully configured (shown on the reseller sign-in page)
+      responses:
+        '200': { description: Array of key, label, url - empty when none is available }
+  /api/auth/social/{provider}/redirect:
+    get:
+      summary: Start a social sign-in (or, when signed in, a connect flow) and redirect to the provider
+      parameters:
+        - { in: path, name: provider, required: true, schema: { type: string, enum: [google, facebook, apple] } }
+        - { in: query, name: return_to, required: false, schema: { type: string, maxLength: 500 }, description: Path on this site to continue to after the sign-in; anything else is discarded }
+      responses:
+        '302': { description: 'Redirect to the provider carrying state, PKCE challenge and (Apple, Facebook) a nonce; a provider that is not switched on or has no keys redirects to /login?social_error=unavailable' }
+        '404': { description: Unknown provider }
+  /api/auth/social/{provider}/callback:
+    get:
+      summary: OAuth redirect callback for Google and Facebook - redirects to /auth/social/finish?ticket=... with a single-use ticket (never a token)
+      parameters:
+        - { in: path, name: provider, required: true, schema: { type: string, enum: [google, facebook] } }
+        - { in: query, name: code, required: true, schema: { type: string } }
+        - { in: query, name: state, required: true, schema: { type: string } }
+      responses:
+        '302': { description: 'Redirect to /auth/social/finish?ticket=... (sign-in) or /security?social_linked=provider (connect); a failure redirects to /login?social_error=expired|cancelled|failed|no_email|exists|admin|registration_closed or /security?social_error=admin|other_account' }
+    post:
+      summary: Sign in with Apple callback (response_mode=form_post) - same behaviour as the GET callback
+      parameters:
+        - { in: path, name: provider, required: true, schema: { type: string, enum: [apple] } }
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema: { type: object, required: [code, state], properties: { code: { type: string }, state: { type: string }, user: { type: string, description: JSON with the name, sent by Apple on the first authorization only } } }
+      responses:
+        '302': { description: 'Redirect to /auth/social/finish?ticket=... (sign-in) or /security?social_linked=apple (connect); a rejected, foreign, replayed or expired identity token redirects to /login?social_error=failed and signs nobody in' }
+  /api/auth/social/finish:
+    post:
+      summary: Exchange the single-use ticket for a session (same answers as /api/login)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [ticket], properties: { ticket: { type: string, maxLength: 200 } } }
+      responses:
+        '200': { description: Authenticated - token, token_type and redirect; or two_factor_enrolment_required with a token limited to the 2FA endpoints }
+        '202': { description: mfa_required with a challenge to verify at /api/auth/2fa/verify (no token issued) }
+        '403': { description: Network is banned }
+        '422': { description: Ticket already used, expired or unknown }
+        '429': { description: Too many attempts }
+  /api/auth/social/link-intent:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Start connecting a provider to the signed-in reseller account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [provider], properties: { provider: { type: string, enum: [google, facebook, apple] } } }
+      responses:
+        '200': { description: Provider authorize URL carrying the state }
+        '403': { description: Administrator accounts never connect a provider }
+        '422': { description: Provider not available }
+  /api/account/social:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Providers connected to the signed-in account and those still available
+      responses:
+        '200': { description: 'connections (id, provider, label, email, name, linked_at, last_login_at) and available (key, label)' }
+        '401': { description: Not signed in }
+  /api/account/social/{id}:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Disconnect a provider from the signed-in account (password sign-in is unaffected)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: Connection removed }
+        '404': { description: Connection does not belong to this account }
+  /api/admin/social-login:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Social sign-in providers with their setup fields; secrets are never returned
+      responses:
+        '200': { description: 'providers[] with key, label, description, setup, callback_url, enabled, configured, allow_registration and fields[] (name, label, type, secret, value, stored) '}
+        '401': { description: Not signed in }
+        '403': { description: Not a platform administrator }
+  /api/admin/social-login/{provider}:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Save a provider's keys. Secrets are encrypted at rest; an empty secret keeps the stored one; clear_secrets removes it. The change is audited without the values
+      parameters:
+        - { in: path, name: provider, required: true, schema: { type: string, enum: [google, facebook, apple] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { enabled: { type: boolean }, allow_registration: { type: boolean }, client_id: { type: string, maxLength: 255 }, client_secret: { type: string, maxLength: 500 }, clear_secrets: { type: boolean } } }
+      responses:
+        '200': { description: Updated provider list }
+        '403': { description: Not a platform administrator }
+        '404': { description: Unknown provider }
+        '422': { description: Invalid values }
+  /api/password/forgot:
+    post:
+      summary: Request a password reset link with an enumeration-safe response
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [email], properties: { email: { type: string, format: email } } }
+      responses:
+        '202': { description: Generic response whether or not the verified account exists }
+        '429': { description: Request rate limit exceeded }
+  /api/password/reset:
+    post:
+      summary: Consume a single-use password reset token and revoke existing sessions
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [email, token, password, password_confirmation], properties: { email: { type: string, format: email }, token: { type: string, minLength: 64, maxLength: 64 }, password: { type: string, minLength: 12 }, password_confirmation: { type: string } } }
+      responses:
+        '200': { description: Password updated and existing API tokens revoked }
+        '422': { description: Invalid or expired token, invalid password, or breached password }
+        '429': { description: Request rate limit exceeded }
+        '503': { description: Breach-check provider temporarily unavailable }
+  /api/auth/2fa/verify:
+    post:
+      summary: Complete TOTP or recovery-code challenge
+      responses:
+        '200': { description: Authenticated token issued }
+        '422': { description: Invalid or expired challenge }
+  /api/portal/{slug}/packages:
+    get:
+      summary: List enabled packages and globally/reseller-enabled checkout methods
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Available packages and payment methods, plus manual_payment, bank_transfer and channels }
+  /api/portal/{slug}/checkout:
+    post:
+      summary: Start public checkout - SnapCashPay, M-Pesa Daraja, a config-described aggregator (payhero, paystack, intasend, iotec, kopokopo) or an awaiting Paybill/Till payment when method=mpesa_paybill
+      description: Optional referral_code credits the referring customer when the programme is enabled and this is the buyer's first purchase. Returning customers (known number) pay straight away. While the admin-enabled `portal_customer_otp` switch is on, a NEW customer must send name plus the signed signup_token from /customer/verify (otherwise 428 verification_required and a code is sent by SMS).
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+        - { in: header, name: Idempotency-Key, required: true, schema: { type: string } }
+      responses:
+        '202': { description: Payment requested with the provider (session_token included; status processing, or a message that the prompt could not be confirmed when the provider timed out) or awaiting_payment with Paybill/Till instructions for the manual method }
+        '422': { description: Invalid package or phone or unavailable provider }
+        '428': { description: verification_required – the new customer must verify the number by SMS code first }
+        '502': { description: status failed – the provider refused the request outright (HTTP 4xx), so no prompt was sent and nothing was charged; message carries the provider's reason and the billing_payments row is marked failed }
+
+  /api/portal/{slug}/customer/lookup:
+    post:
+      summary: Captive portal · Returning or new customer? (lookup by mobile number)
+      description: Known numbers skip the sign-up fields; `otp_required` is true only for new customers while the admin-enabled `portal_customer_otp` switch is on (ships off).
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [phone], properties: { phone: { type: string } } }
+      responses:
+        '200': { description: phone (254…), returning, otp_required }
+        '404': { description: Unknown or inactive network }
+        '422': { description: Invalid mobile number }
+  /api/portal/{slug}/customer/otp:
+    post:
+      summary: Captive portal · Send the SMS code to a new customer's number
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [phone], properties: { phone: { type: string } } }
+      responses:
+        '202': { description: Code sent by SMS }
+        '200': { description: Not required (known number or switch off) }
+        '429': { description: Throttled (one per minute, five per hour per number) }
+        '502': { description: SMS provider unavailable }
+  /api/portal/{slug}/customer/verify:
+    post:
+      summary: Captive portal · Verify the SMS code and receive the signed signup_token
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [phone, code], properties: { phone: { type: string }, code: { type: string, pattern: '[0-9]{6}' } } }
+      responses:
+        '200': { description: verified, phone, token }
+        '422': { description: Wrong or expired code }
+  /api/portal/{slug}/redeem-voucher:
+    post:
+      summary: Redeem a one-time prepaid voucher
+      responses:
+        '201': { description: Timed client session created }
+        '422': { description: Voucher invalid, expired, or already redeemed }
+  /api/reseller/billing/settings:
+    get:
+      security: { bearerAuth: [] }
+      summary: Returns the effective settings with defaults applied.
+      responses:
+        '200': { description: Settings object }
+        '401': { description: Unauthenticated }
+    put:
+      security: { bearerAuth: [] }
+      summary: Updates the invoice profile. vat_number is required when vat_registered is true.
+      responses:
+        '200': { description: Updated settings }
+        '403': { description: Membership may not manage billing }
+        '422': { description: VAT registered without a PIN }
+        '401': { description: Unauthenticated }
+  /api/reseller/invoices:
+    get:
+      security: { bearerAuth: [] }
+      summary: Paginated invoices (newest first) with decoded lines, buyer, seller, reminders and a signed print_url.
+      responses:
+        '200': { description: Paginated invoice list }
+    post:
+      security: { bearerAuth: [] }
+      summary: Creates an issued invoice with lines and due_days; VAT is applied per line from the reseller profile.
+      responses:
+        '201': { description: Invoice created }
+        '403': { description: Membership may not manage billing }
+        '404': { description: Client not found }
+        '422': { description: No lines or invalid amounts }
+  /api/reseller/invoices/vat-summary:
+    get:
+      security: { bearerAuth: [] }
+      summary: month=YYYY-MM is required.
+      responses:
+        '200': { description: Totals per VAT rate plus voided count }
+        '422': { description: Invalid month }
+  /api/reseller/invoices/{id}:
+    get:
+      security: { bearerAuth: [] }
+      summary: Returns the invoice owned by the caller's reseller.
+      responses:
+        '200': { description: Invoice object }
+        '404': { description: Unknown invoice }
+  /api/reseller/invoices/{id}/mark-paid:
+    post:
+      security: { bearerAuth: [] }
+      summary: Optional reference and received_minor (defaults to the invoice total).
+      responses:
+        '200': { description: Invoice marked paid }
+        '409': { description: Invoice is not in the issued state }
+        '404': { description: Unknown invoice }
+  /api/reseller/invoices/{id}/void:
+    post:
+      security: { bearerAuth: [] }
+      summary: Only issued invoices can be voided.
+      responses:
+        '200': { description: Invoice voided }
+        '409': { description: Invoice is paid or already void }
+        '404': { description: Unknown invoice }
+  /api/reseller/billing/etims:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: KRA eTIMS (OSC) profile of the reseller, secret-free, plus invoice counts by submission status
+      responses:
+        '200': { description: Settings and counts }
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Update the eTIMS profile and/or OSC client credentials (manager role)
+      responses:
+        '200': { description: Updated settings without secrets }
+        '403': { description: Membership may not manage billing }
+  /api/reseller/invoices/{id}/etims:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Declare one invoice to KRA eTIMS now (manager role); stores the receipt number and QR on success
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: Submitted; receipt_no and qr included }
+        '409': { description: eTIMS disabled or incomplete, invoice void, or already submitted }
+        '502': { description: KRA rejected the declaration or is unreachable; message carries the KRA result }
+  /api/reseller/payments/reconcile:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Import an M-Pesa Paybill/Till statement CSV and match its lines to the reseller's unresolved payments (reference first then phone + amount). Matched payments are activated unless dry_run is set. Manager role only.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [statement]
+              properties:
+                statement: { type: string, format: binary, description: CSV/TSV export of at most 4 MB }
+                dry_run: { type: boolean, default: false }
+      responses:
+        '201': { description: Statement applied; body lists matched payments and duplicates and unmatched lines and amount mismatches }
+        '200': { description: Dry run; nothing was activated }
+        '403': { description: Reseller role may not reconcile payments }
+        '422': { description: Missing file or no recognisable statement header }
+  /api/reseller/payments/reconcile/imports:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List previous statement imports (newest first) with their match counts
+      responses:
+        '200': { description: Paginated import history }
+  /api/portal/session:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Read client session and usage
+      responses:
+        '200': { description: Session overview }
+  /api/portal/router-login:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Hotspot credentials for captive-portal auto-login (username/password derived from the paid session, plus the router login URL); provisions the router account first when missing
+      responses:
+        '200':
+          description: Credentials the portal submits to the MikroTik login endpoint (HTTP-PAP)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [username, password, login_url, method]
+                properties:
+                  username: { type: string, example: nb-s412 }
+                  password: { type: string, description: 20 hex characters derived from the session token hash and the application key }
+                  login_url: { type: string, format: uri, example: http://10.0.0.1/login }
+                  method: { type: string, enum: [http-pap] }
+                  provisioned: { type: boolean }
+                  paid_until: { type: string, format: date-time, nullable: true }
+        '401': { description: Invalid client session token }
+        '404': { description: The reseller has no enabled router linked }
+        '409': { description: Session is not active (payment not completed or expired) }
+  /api/portal/profile:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update client display name and contact email within the authenticated tenant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 160 }, email: { type: string, format: email, maxLength: 190, nullable: true } } }
+      responses:
+        '200': { description: Profile updated and audited }
+        '404': { description: Client record not found }
+        '422': { description: Invalid or duplicate email }
+  /api/portal/receipts:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List successful payment receipts with date filtering bounded to 366 days and bounded page size
+      parameters:
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+        - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: Receipt history }
+  /api/portal/receipts/export.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Download successful client receipts as tenant-scoped CSV with a maximum 366-day date window
+      parameters:
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Receipt CSV file }
+        '401': { description: Invalid client session token }
+        '422': { description: Invalid date range }
+  /api/portal/data-export:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Download client personal data as JSON
+      responses:
+        '200':
+          description: Personal data export file
+          content:
+            application/json:
+              schema: { type: object, description: Downloadable JSON containing the client's scoped personal records }
+        '401': { description: Invalid client session token }
+        '429': { description: Too many export requests }
+  /api/portal/account:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Erase client personal identifiers while retaining required financial history
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirm]
+              properties:
+                confirm: { type: string, enum: [DELETE] }
+      responses:
+        '200': { description: Identifiers erased; financial records retained }
+        '401': { description: Invalid client session token }
+        '422': { description: Explicit DELETE confirmation required }
+        '429': { description: Too many erasure requests }
+  /api/portal/tickets:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Search/filter client support tickets with date windows capped at 366 days and bounded page size
+      parameters:
+        - { in: query, name: search, schema: { type: string, maxLength: 120 } }
+        - { in: query, name: status, schema: { type: string, enum: [open, in_progress, resolved] } }
+        - { in: query, name: category, schema: { type: string, enum: [billing, connection, installation, account, general] } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+        - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: Filtered ticket list }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Open a support ticket
+      responses:
+        '201': { description: Ticket created }
+  /api/reseller/privacy-requests:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List privacy export and erasure history for the authenticated reseller
+      responses:
+        '200': { description: Tenant-scoped paginated privacy request log }
+        '401': { description: Unauthenticated }
+  /api/reseller/tickets:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Search and filter tenant-scoped support tickets
+      parameters:
+        - { in: query, name: search, schema: { type: string, maxLength: 160 } }
+        - { in: query, name: status, schema: { type: string, enum: [open, in_progress, resolved] } }
+        - { in: query, name: category, schema: { type: string, enum: [billing, connection, installation, account, general] } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Paginated tickets scoped to reseller membership }
+  /api/reseller/tickets/export.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Export filtered tenant-scoped support tickets to formula-safe CSV
+      responses:
+        '200': { description: Support ticket CSV }
+        '429': { description: Export rate limit exceeded }
+  /api/reseller/sales-points:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Search/filter reseller sales points with date windows capped at 366 days
+      parameters:
+        - { in: query, name: search, schema: { type: string, maxLength: 120 } }
+        - { in: query, name: status, schema: { type: string, maxLength: 32 } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Tenant-scoped paginated sales points }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Create a sales point in the authenticated reseller
+      responses:
+        '201': { description: Sales point created }
+  /api/reseller/hotspot-templates:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Captive-portal template library (50 templates = 10 layouts x 5 skins) with the customisable brand fields
+      responses:
+        '200': { description: Templates, layouts, skins, brand fields and the default template id }
+        '403': { description: Not a reseller actor }
+  /api/reseller/sales-points/{id}/branding:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Save the captive-portal branding (template id plus business name, phone, email, logo URL, colours, advert, socials) for one sales point
+      parameters: [{ name: id, in: path, required: true, schema: { type: integer } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [branding], properties: { branding: { type: object, description: Arbitrary brand keys; unknown keys are dropped and values sanitised } } }
+      responses:
+        '200': { description: Sanitised branding that was stored plus the public portal URL }
+        '403': { description: Membership does not permit network configuration changes }
+        '404': { description: Sales point not found in this reseller }
+        '422': { description: Validation failed }
+  /api/reseller/sales-points/export.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Export filtered tenant-scoped sales points to safe CSV with 366-day date windows
+      responses:
+        '200': { description: Sales point CSV }
+        '429': { description: Export rate limit exceeded }
+  /api/reseller/routers:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Search/filter reseller routers without exposing credentials (date windows capped at 366 days)
+      parameters:
+        - { in: query, name: search, schema: { type: string, maxLength: 120 } }
+        - { in: query, name: vendor, schema: { type: string, enum: [mikrotik, unifi, openwrt, tp_link, huawei, cisco, other] } }
+        - { in: query, name: health, schema: { type: string, enum: [unknown, online, degraded, offline] } }
+        - { in: query, name: enabled, schema: { type: string, enum: ['0', '1'] } }
+        - { in: query, name: sales_point_id, schema: { type: integer } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Tenant-scoped paginated router inventory }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Register a disabled router and issue a heartbeat token once
+      responses:
+        '201': { description: 'Router registered; store the returned heartbeat token securely. The response also carries heartbeat_script (RouterOS script source) and heartbeat_import (importable .rsc), both containing the token and shown only once' }
+        '422': { description: Invalid router host or data }
+  /api/reseller/routers/{id}/enabled:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Explicitly enable or disable a tenant router record
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } }
+      responses:
+        '200': { description: Router enable flag updated }
+  /api/reseller/routers/export.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Export safe router inventory fields to tenant-scoped CSV
+      responses:
+        '200': { description: Router inventory CSV without credentials or secrets }
+        '429': { description: Export rate limit exceeded }
+  /api/reseller/packages:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Search and filter reseller packages
+      parameters:
+        - { in: query, name: search, schema: { type: string, maxLength: 120 } }
+        - { in: query, name: currency, schema: { type: string, enum: [KES, UGX] } }
+        - { in: query, name: enabled, schema: { type: string, enum: ['0', '1'] } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Tenant-scoped paginated package catalogue }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Create an internet package
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, speed_mbps, price_minor, validity_minutes]
+              properties:
+                name: { type: string, maxLength: 120 }
+                speed_mbps: { type: integer, minimum: 1 }
+                price_minor: { type: integer, minimum: 0 }
+                currency: { type: string, enum: [KES, UGX] }
+                validity_minutes: { type: integer, minimum: 1, maximum: 525600 }
+                data_cap_mb: { type: integer, minimum: 1, description: Fair-usage cap in MB; empty means unlimited }
+                throttle_speed_mbps: { type: integer, minimum: 1, maximum: 100000, description: Speed kept after the cap is used up; empty means a tenth of speed_mbps (min 1 Mbps) }
+                bonus_after_purchases: { type: integer, minimum: 2, maximum: 1000, description: Loyalty - every Nth purchase of this package earns bonus minutes (5.29) }
+                bonus_minutes: { type: integer, minimum: 1, maximum: 525600, description: Minutes added to the live bundle on the Nth purchase }
+                is_trial: { type: boolean, description: 'Free trial bundle: redeemable once per phone number and once per device MAC (4.05, 5.11)' }
+                shaping_profile_id: { type: [integer, 'null'], minimum: 1, description: 'Enabled hotspot_profile or pppoe_profile of the same reseller; its customers get that profile on the router instead of the package speed' }
+      responses:
+        '201': { description: Package created }
+        '422': { description: Validation failed }
+  /api/reseller/packages/export.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Export filtered packages to safe CSV
+      responses:
+        '200': { description: Package catalogue CSV }
+        '429': { description: Export rate limit exceeded }
+  /api/reseller/packages/{id}:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Update a tenant package including enabled status
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 120 }
+                speed_mbps: { type: integer, minimum: 1 }
+                price_minor: { type: integer, minimum: 0 }
+                currency: { type: string, enum: [KES, UGX] }
+                validity_minutes: { type: integer, minimum: 1 }
+                data_cap_mb: { type: [integer, 'null'], minimum: 1 }
+                throttle_speed_mbps: { type: [integer, 'null'], minimum: 1 }
+                bonus_after_purchases: { type: [integer, 'null'], minimum: 2, maximum: 1000 }
+                bonus_minutes: { type: [integer, 'null'], minimum: 1, maximum: 525600 }
+                is_trial: { type: boolean }
+                enabled: { type: boolean }
+                shaping_profile_id: { type: [integer, 'null'], minimum: 1, description: 'Enabled hotspot_profile or pppoe_profile of the same reseller; null returns the package to its own speed' }
+      responses:
+        '200': { description: Package updated }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Disable a tenant package
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: Package disabled }
+  /api/reseller/clients:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Search and filter tenant-scoped reseller clients
+      parameters:
+        - { in: query, name: search, schema: { type: string, maxLength: 120 } }
+        - { in: query, name: status, schema: { type: string, enum: [active, pending, suspended] } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Paginated tenant-scoped clients }
+        '422': { description: Invalid filter values or date range }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Create a client in the selected reseller tenant
+      parameters:
+        - { in: header, name: X-Reseller-ID, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                name: { type: string, maxLength: 160 }
+                phone: { type: string, maxLength: 32 }
+                email: { type: string, format: email, maxLength: 190 }
+                static_ip: { type: [string, 'null'], description: Static address for this client; must be free within the reseller }
+                mac_address: { type: [string, 'null'], description: Device MAC; stored upper-case }
+      responses:
+        '201': { description: Client created }
+        '422': { description: Validation, duplicate phone or static IP already assigned, or tenant quota error }
+  /api/reseller/clients/export.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Export filtered tenant-scoped clients to formula-safe CSV
+      parameters:
+        - { in: query, name: search, schema: { type: string, maxLength: 120 } }
+        - { in: query, name: status, schema: { type: string, enum: [active, pending, suspended] } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Client CSV file }
+        '429': { description: Export rate limit exceeded }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Add a client to the authenticated reseller
+      responses:
+        '201': { description: Client created }
+  /api/reseller/clients/{id}:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Update a client's name, e-mail, static IP and MAC; live sessions are re-synced to the router
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: [string, 'null'], maxLength: 160 }
+                email: { type: [string, 'null'], format: email, maxLength: 190 }
+                static_ip: { type: [string, 'null'], description: Static address; null releases it }
+                mac_address: { type: [string, 'null'] }
+      responses:
+        '200': { description: 'client row and router_outcomes (session id → provisioned / updated / …) for the client''s live sessions' }
+        '403': { description: Membership role does not permit client changes }
+        '404': { description: Client not in tenant scope }
+        '422': { description: Invalid IP or MAC, or the IP is assigned to another client }
+  /api/reseller/clients/{id}/status:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Activate or suspend a client within the authenticated reseller
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [status], properties: { status: { type: string, enum: [active, suspended] } } }
+      responses:
+        '200': { description: Client status updated; suspension revokes active sessions }
+        '403': { description: Insufficient reseller role }
+        '404': { description: Client not found in this reseller }
+  /api/reseller/payment-methods:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List globally enabled payment methods and reseller activation state
+      responses:
+        '200': { description: Payment method catalogue for the authenticated reseller }
+  /api/reseller/payment-methods/{code}:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Activate a globally enabled payment method with reseller credentials
+      parameters:
+        - { in: path, name: code, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [credentials], properties: { credentials: { type: object }, fee_routing: { type: string, enum: [client_pays, reseller_pays, split] }, priority: { type: integer, minimum: 1, maximum: 999 } } }
+      responses:
+        '200': { description: Credentials encrypted and method activated }
+        '404': { description: Method is disabled globally }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Disable a payment method for this reseller
+      parameters:
+        - { in: path, name: code, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Reseller method disabled }
+  /api/reseller/vouchers:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Search and filter tenant-scoped voucher inventory
+      parameters:
+        - { in: query, name: search, schema: { type: string, maxLength: 120 } }
+        - { in: query, name: status, schema: { type: string, enum: [issued, redeemed, expired] } }
+        - { in: query, name: package_id, schema: { type: integer } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Paginated voucher inventory; full voucher codes are never returned }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Generate a bulk of one-time voucher codes (JSON, or a printable scratch-card PDF with format=pdf)
+      parameters:
+        - name: format
+          in: query
+          required: false
+          schema: { type: string, enum: [json, pdf] }
+          description: With format=pdf the response is an A4 scratch-card sheet (12 cards per page) built from the same codes that are hashed into storage
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [package_id, quantity]
+              properties:
+                package_id: { type: integer }
+                quantity: { type: integer, minimum: 1, maximum: 100 }
+                expires_at: { type: string, format: date-time, nullable: true }
+                format: { type: string, enum: [json, pdf] }
+                deliver_to: { type: string, maxLength: 32, description: Deliver the (single) issued voucher to this customer number by SMS/WhatsApp using the voucher_issued template }
+      responses:
+        '201':
+          description: Voucher codes shown once (JSON) or `application/pdf` scratch-card sheet when `format=pdf` (Content-Disposition attachment, Cache-Control no-store)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  vouchers: { type: array, items: { type: object, properties: { code: { type: string }, package: { type: string }, expires_at: { type: string, nullable: true }, price_minor: { type: integer }, validity_minutes: { type: integer, nullable: true } } } }
+                  warning: { type: string }
+                  delivery: { type: object, nullable: true, properties: { status: { type: string, enum: [sent, failed, skipped] }, channels: { type: object } } }
+            application/pdf:
+              schema: { type: string, format: binary }
+        '403': { description: Membership role cannot issue vouchers }
+        '404': { description: Package not found for this tenant }
+        '422': { description: Validation failed }
+  /api/reseller/vouchers/export.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Export filtered tenant-scoped voucher inventory to safe CSV
+      responses:
+        '200': { description: Voucher inventory CSV }
+        '429': { description: Export rate limit exceeded }
+  /api/reseller/routers/{id}/rotate-credentials:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Replace encrypted router credentials and optionally rotate its one-time heartbeat token
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { credentials: { type: object, additionalProperties: { type: string, maxLength: 500 } }, rotate_heartbeat_token: { type: boolean } } }
+      responses:
+        '200': { description: 'Secret replaced and audit recorded; new heartbeat token returned once if requested, with heartbeat_script and heartbeat_import (RouterOS agent, token included)' }
+        '403': { description: Manager or owner membership required }
+        '404': { description: Router not found in active tenant }
+        '422': { description: No replacement secret supplied }
+  /api/reseller/routers/{id}/heartbeat-agent:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Install (or replace) the NetBill heartbeat agent on a router over its RouterOS API
+      description: 'The server connects to the router API port and creates the script and the every-minute scheduler entry named netbill-heartbeat, replacing an older agent. Needs the same reachability as provisioning.'
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: 'Agent installed; installed=true with the steps performed' }
+        '403': { description: Manager or owner membership required }
+        '404': { description: Router not found in active tenant }
+        '422': { description: The router has no heartbeat token yet, or it refused the script (the router's message is returned) }
+        '502': { description: The router could not be reached from the server }
+  /api/router-heartbeat/{id}:
+    post:
+      summary: Accept a router heartbeat once per request (signed JSON, or the RouterOS agent's bearer token and nonce)
+      description: 'Two ways to authenticate, one per request. Signed mode: X-Router-Timestamp (within 300 s) and X-Router-Signature = HMAC-SHA256(heartbeat secret, timestamp + "." + raw body). Agent mode (RouterOS scripting has no SHA-256): Authorization Bearer with the router''s heartbeat secret over HTTPS plus X-Router-Nonce, a random value that is stored so the request cannot be replayed.'
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+        - { in: header, name: X-Router-Timestamp, required: false, schema: { type: integer }, description: Signed mode only }
+        - { in: header, name: X-Router-Signature, required: false, schema: { type: string, minLength: 64, maxLength: 64 }, description: Signed mode only }
+        - { in: header, name: Authorization, required: false, schema: { type: string }, description: 'Agent mode only: Bearer <heartbeat secret>' }
+        - { in: header, name: X-Router-Nonce, required: false, schema: { type: string, maxLength: 64 }, description: 'Agent mode only: random value, at most 64 characters of A-Z a-z 0-9 . _ -' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { health: { type: string, enum: [online, degraded, offline] }, cpu_percent: { type: number, minimum: 0, maximum: 100 }, memory_percent: { type: number, minimum: 0, maximum: 100 }, uptime_seconds: { type: integer, minimum: 0 } } }
+          application/x-www-form-urlencoded:
+            schema: { type: object, properties: { health: { type: string, enum: [online, degraded, offline] }, cpu_percent: { type: number, minimum: 0, maximum: 100 }, memory_percent: { type: number, minimum: 0, maximum: 100 } } }
+      responses:
+        '200': { description: Heartbeat accepted; the router's health, telemetry and heartbeat_at are updated }
+        '401': { description: Invalid or expired signature, wrong token, or missing nonce }
+        '409': { description: Duplicate request rejected (nonce or signed request already seen) }
+
+  /api/sessions/live:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List live reseller-scoped sessions with ended_reason and throttled_at; main-admin requires TOTP
+      responses:
+        '200': { description: 'Paginated tenant-scoped session list; each row carries status, ended_reason (accounting_stop, payment_or_license_invalid, admin_disconnect, expired, client_suspended, payment_failed, personal_data_erased), throttled_at (fair-usage throttle applied), bytes_in, bytes_out, paid_until' }
+        '403': { description: Tenant access or main-admin TOTP denied }
+  /api/sessions/{id}/disconnect:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Revoke a tenant session (ended_reason admin_disconnect) and audit the action; no router CoA is sent yet
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: Session revoked }
+        '403': { description: Membership role or TOTP requirement not met }
+        '404': { description: Session not found in tenant scope }
+  /api/sms/logs:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Filtered SMS ledger with exactly three rows per page
+      parameters:
+        - { in: query, name: phone, schema: { type: string } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Paginated SMS ledger }
+  /api/sms/logs/export.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Export all SMS rows matching the current filters as safe CSV
+      parameters:
+        - { in: query, name: phone, schema: { type: string, maxLength: 32 } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Filtered SMS CSV }
+  /api/sms/logs/export-all.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Export all SMS rows for the authorized scope, optionally filtered
+      responses:
+        '200': { description: SMS CSV file }
+        '429': { description: Export rate limit exceeded }
+  /api/reseller/team:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: List reseller team members for authorized managers
+      responses:
+        '200': { description: Paginated membership and account records }
+        '403': { description: Manager role required }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Add a verified existing reseller account to this team
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [email, role], properties: { email: { type: string, format: email }, role: { type: string, enum: [admin, manager, agent, viewer] } } }
+      responses:
+        '201': { description: Member added and audited }
+        '404': { description: No verified reseller account found }
+        '409': { description: User is already a member }
+  /api/reseller/team/leave:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Leave the authenticated reseller membership unless owner
+      responses:
+        '200': { description: Membership left and audited }
+        '422': { description: Owner must transfer ownership before leaving }
+  /api/reseller/team/{userId}/role:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Change a non-owner reseller member role
+      parameters:
+        - { in: path, name: userId, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [role], properties: { role: { type: string, enum: [admin, manager, agent, viewer] } } }
+      responses:
+        '200': { description: Role updated and audited }
+        '403': { description: Manager role required }
+        '422': { description: Owner role cannot be changed here }
+  /api/reseller/team/{userId}/owner:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Transfer reseller ownership to an existing non-owner member
+      parameters:
+        - { in: path, name: userId, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: Ownership transferred; previous owner becomes manager }
+        '403': { description: Only the current owner may transfer ownership }
+        '404': { description: Target membership not found }
+  /api/reseller/team/{userId}:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Remove a non-owner team member from this reseller only
+      parameters:
+        - { in: path, name: userId, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: Membership removed and audited }
+        '403': { description: Manager role required }
+        '422': { description: Owner transfer required or self-removal rejected }
+  /api/reseller/reports/revenue:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Date-range payment summary
+      responses:
+        '200': { description: Revenue report }
+  /api/reseller/reconciliation:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Search/filter tenant-scoped pending-payment reconciliation records (maximum 366-day date window)
+      parameters:
+        - { in: query, name: search, schema: { type: string, maxLength: 120 } }
+        - { in: query, name: provider, schema: { type: string, maxLength: 40 } }
+        - { in: query, name: status, schema: { type: string, enum: [pending, processing, expired] } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+        - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: Filtered payment reconciliation page }
+  /api/reseller/reconciliation/export.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Export filtered tenant-scoped reconciliation records to safe CSV
+      responses:
+        '200': { description: Reconciliation CSV }
+        '429': { description: Export rate limit exceeded }
+  /api/reseller/reports/usage:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Tenant-scoped usage totals with router aggregates (maximum 366-day date window)
+      parameters:
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Usage totals and router aggregates }
+  /api/reseller/reports/usage.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Export tenant-scoped daily router usage aggregates to formula-safe CSV (maximum 366-day date window)
+      parameters:
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Daily usage CSV }
+        '422': { description: Invalid date range }
+        '429': { description: Export rate limit exceeded }
+  /api/webhooks/snapcashpay:
+    post:
+      summary: Verify and enqueue a reseller-scoped SnapCashPay webhook idempotently
+      parameters:
+        - { in: query, name: scope, required: true, schema: { type: string, description: Reseller slug bound to the webhook secret } }
+        - { in: header, name: X-Snap-Signature, schema: { type: string } }
+        - { in: header, name: X-Snap-Signature-V2, schema: { type: string, description: Timestamped HMAC with a five-minute replay window } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '202': { description: Verified webhook accepted for processing }
+        '401': { description: Invalid signature }
+        '501': { description: Platform-wide webhook scope is not implemented }
+  /api/reseller/snapcashpay/balance:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Read reseller SnapCashPay balance
+      responses:
+        '200': { description: Provider wallet response }
+  /api/mpesa/callback:
+    post:
+      summary: M-Pesa STK callback, protected by one-time per-payment URL token and data checks
+      responses:
+        '200': { description: Callback accepted }
+        '401': { description: Callback authentication failed }
+  /api/radius/accounting:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: RADIUS-bridge accounting ingestion (not a RADIUS server)
+      responses:
+        '200': { description: Accounting accepted }
+        '403': { description: Authorization denied }
+  /api/admin/resellers:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Filter and sort the bounded main-admin reseller list; requires enrolled TOTP
+      parameters:
+        - { in: query, name: q, schema: { type: string, maxLength: 120 } }
+        - { in: query, name: status, schema: { type: string, enum: [trial, active, suspended, cancelled] } }
+        - { in: query, name: created_from, schema: { type: string, format: date } }
+        - { in: query, name: created_to, schema: { type: string, format: date } }
+        - { in: query, name: expiring_before, schema: { type: string, format: date } }
+        - { in: query, name: sort, schema: { type: string, enum: [id, name, status, created_at, subscription_ends_at] } }
+        - { in: query, name: direction, schema: { type: string, enum: [asc, desc] } }
+        - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: Filtered reseller page }
+        '422': { description: Invalid filters or reversed date range }
+  /api/admin/resellers/export.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Export filtered main-admin reseller list as formula-safe CSV
+      parameters:
+        - { in: query, name: q, schema: { type: string, maxLength: 120 } }
+        - { in: query, name: status, schema: { type: string, enum: [trial, active, suspended, cancelled] } }
+        - { in: query, name: created_from, schema: { type: string, format: date } }
+        - { in: query, name: created_to, schema: { type: string, format: date } }
+        - { in: query, name: expiring_before, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Filtered reseller CSV }
+        '429': { description: Export rate limit exceeded }
+  /api/admin/resellers/{resellerId}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Read main-admin reseller profile and tenant-scoped aggregate metrics
+      parameters:
+        - { in: path, name: resellerId, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: Reseller profile, counts, and payment totals by currency }
+        '404': { description: Reseller not found }
+  /api/admin/resellers/{resellerId}/invoices:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Paginate reseller platform invoices with status and date filters
+      parameters:
+        - { in: path, name: resellerId, required: true, schema: { type: integer } }
+        - { in: query, name: status, schema: { type: string, enum: [pending, paid, void, overdue] } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+        - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: Tenant-scoped invoice page }
+  /api/admin/resellers/{resellerId}/subscriptions:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Paginate reseller subscription plan history
+      parameters:
+        - { in: path, name: resellerId, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: Subscription history }
+  /api/admin/resellers/{resellerId}/audit-events:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Paginate filtered reseller audit events without source IP disclosure
+      parameters:
+        - { in: path, name: resellerId, required: true, schema: { type: integer } }
+        - { in: query, name: event, schema: { type: string, maxLength: 120 } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+      responses:
+        '200': { description: Filtered audit-event page }
+  /api/admin/queue-health:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Read queue depth and recent failure identifiers without exposing job payloads
+      responses:
+        '200': { description: Queue pending and failed counts, ages, IDs and configured queue driver; not proof that a worker is alive }
+        '403': { description: Main-admin TOTP required }
+  /api/admin/sms/logs:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Search platform-wide SMS logs with date windows capped at 366 days; main-admin TOTP enrollment required
+      parameters:
+        - { in: query, name: phone, schema: { type: string, maxLength: 32 } }
+        - { in: query, name: provider, schema: { type: string, maxLength: 40 } }
+        - { in: query, name: status, schema: { type: string, maxLength: 40 } }
+        - { in: query, name: campaign, schema: { type: string, maxLength: 120 } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+        - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: Paginated platform-wide SMS ledger }
+        '403': { description: Main-admin TOTP required }
+  /api/admin/sms/logs/export.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Export filtered platform-wide SMS logs as formula-safe CSV
+      responses:
+        '200': { description: SMS CSV }
+        '403': { description: Main-admin TOTP required }
+        '429': { description: Export rate limit exceeded }
+  /api/admin/webhooks:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Paginate webhook inbox status without returning raw payloads or headers
+      parameters:
+        - { in: query, name: provider, schema: { type: string, enum: [snapcashpay, mpesa] } }
+        - { in: query, name: status, schema: { type: string, enum: [received, processing, processed, failed, rejected] } }
+        - { in: query, name: from, schema: { type: string, format: date } }
+        - { in: query, name: to, schema: { type: string, format: date } }
+        - { in: query, name: per_page, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: Paginated webhook status records }
+  /api/admin/webhooks/{id}/retry:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Retry a failed, signature-verified, reseller-scoped SnapCashPay webhook
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '202': { description: Retry dispatched }
+        '409': { description: Event is not in failed state }
+        '422': { description: Event is not verified or reseller-scoped }
+  /api/admin/payment-methods/{id}/switch:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Global payment-method kill switch; main-admin TOTP required
+      responses:
+        '200': { description: Global method state changed }
+        '403': { description: Main-admin TOTP requirement not met }
+
+  /api/portal/{slug}/info:
+    get:
+      summary: Captive & customer portal · Info (master feature set)
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload for the captive & customer portal page }
+  /api/portal/{slug}/track:
+    post:
+      summary: Captive & customer portal · Track (master feature set)
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '201': { description: JSON payload for the captive & customer portal page }
+        '422': { description: Validation failed }
+  /api/portal/{slug}/ab:
+    get:
+      summary: Captive & customer portal · Ab (master feature set)
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload for the captive & customer portal page }
+  /api/portal/{slug}/ab/convert:
+    post:
+      summary: Captive & customer portal · Ab convert (master feature set)
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '201': { description: JSON payload for the captive & customer portal page }
+        '422': { description: Validation failed }
+  /api/portal/{slug}/coupon:
+    post:
+      summary: Captive & customer portal · Coupon quote (master feature set)
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '201': { description: JSON payload for the captive & customer portal page }
+        '422': { description: Validation failed }
+  /api/portal/{slug}/speed-test:
+    post:
+      summary: Captive & customer portal · Speed test (master feature set)
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '201': { description: JSON payload for the captive & customer portal page }
+        '422': { description: Validation failed }
+  /api/portal/{slug}/speed-probe:
+    post:
+      summary: Captive & customer portal · Speed probe (master feature set)
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '201': { description: JSON payload for the captive & customer portal page }
+        '422': { description: Validation failed }
+  /api/portal/{slug}/speed-tests:
+    get:
+      summary: Captive & customer portal · Speed tests (master feature set)
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload for the captive & customer portal page }
+  /api/portal/{slug}/guest-pass/redeem:
+    post:
+      summary: Captive & customer portal · Guest pass redeem (master feature set)
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '201': { description: JSON payload for the captive & customer portal page }
+        '422': { description: Validation failed }
+  /api/portal/{slug}/page/{page}:
+    get:
+      summary: Captive & customer portal · Page (master feature set)
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+        - { in: path, name: page, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload for the captive & customer portal page }
+  /api/cookie-consent:
+    post:
+      summary: Captive & customer portal · Cookie consent (master feature set)
+      responses:
+        '201': { description: JSON payload for the captive & customer portal page }
+        '422': { description: Validation failed }
+  /api/public/status:
+    get:
+      summary: Captive & customer portal · Status (master feature set)
+      responses:
+        '200': { description: JSON payload for the captive & customer portal page }
+  /api/public/kb:
+    get:
+      summary: Captive & customer portal · Kb (master feature set)
+      responses:
+        '200': { description: JSON payload for the captive & customer portal page }
+  /api/public/kb/{slug}:
+    get:
+      summary: Captive & customer portal · Kb article (master feature set)
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload for the captive & customer portal page }
+  /api/public/changelog:
+    get:
+      summary: Captive & customer portal · Changelog (master feature set)
+      responses:
+        '200': { description: JSON payload for the captive & customer portal page }
+  /api/portal/live:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Captive & customer portal · Live (master feature set)
+      responses:
+        '200': { description: JSON payload for the captive & customer portal page }
+        '401': { description: Unauthenticated }
+  /api/portal/topup:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Captive & customer portal · Topup (master feature set)
+      responses:
+        '201': { description: JSON payload for the captive & customer portal page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+  /api/portal/receipts/{reference}.pdf:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Captive & customer portal · Receipt pdf (master feature set)
+      parameters:
+        - { in: path, name: reference, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload for the captive & customer portal page }
+        '401': { description: Unauthenticated }
+  /api/portal/notifications:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Captive & customer portal · Notifications (master feature set)
+      responses:
+        '200': { description: JSON payload for the captive & customer portal page }
+        '401': { description: Unauthenticated }
+  /api/portal/notifications/{id}/read:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Captive & customer portal · Mark read (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: JSON payload for the captive & customer portal page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+  /api/portal/referral:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Captive & customer portal · Referral (master feature set)
+      responses:
+        '200': { description: JSON payload for the captive & customer portal page }
+        '401': { description: Unauthenticated }
+  /api/portal/marketing:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Captive & customer portal · Update marketing (master feature set)
+      responses:
+        '200': { description: JSON payload for the captive & customer portal page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+  /api/admin/ops/kyc:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Kyc (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/resellers/{resellerId}/kyc:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Kyc review (master feature set)
+      parameters:
+        - { in: path, name: resellerId, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: JSON payload for the admin console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/ledger:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Ledger (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Ledger store (master feature set)
+      responses:
+        '201': { description: JSON payload for the admin console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/ledger/export.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Ledger export (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/commissions:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Commissions (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Commission store (master feature set)
+      responses:
+        '201': { description: JSON payload for the admin console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/commissions/{id}/status:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Commission status (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: JSON payload for the admin console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/sms-credits:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Sms credits (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Sms credit adjust (master feature set)
+      responses:
+        '201': { description: JSON payload for the admin console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/leaderboard:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Leaderboard (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/reports/run:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Report run (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/alerts:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Alerts evaluate (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/onboarding:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Onboarding all (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/onboarding/{resellerId}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Onboarding (master feature set)
+      parameters:
+        - { in: path, name: resellerId, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/audit/chain:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Audit chain (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Audit chain rebuild (master feature set)
+      responses:
+        '201': { description: JSON payload for the admin console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/bulk:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Bulk log (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Bulk (master feature set)
+      responses:
+        '201': { description: JSON payload for the admin console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/security:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Security (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/login-events:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Login events (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/sessions:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Sessions (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/sessions/{id}:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Revoke session (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/lockouts/{id}/unlock:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Unlock (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: JSON payload for the admin console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/api-keys:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Api keys (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/api-keys/{id}/revoke:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Revoke api key (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: JSON payload for the admin console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/refunds:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Refunds (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/refunds/{id}/process:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Refund process (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: JSON payload for the admin console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/themes:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Themes (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/currency/convert:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Convert (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/status-page:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Status page (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/email-previews/{id}/send:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Email send (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: JSON payload for the admin console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/retention/purge:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Retention purge (master feature set)
+      responses:
+        '201': { description: JSON payload for the admin console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ops/sandbox:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Admin console · Sandbox transactions (master feature set)
+      responses:
+        '200': { description: JSON payload for the admin console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/records/{resource}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Record set · Index (master feature set; ?deleted=1 lists the soft-delete bin of extended admin tables, ?tenant= narrows reseller-owned rows)
+      parameters:
+        - { in: path, name: resource, required: true, schema: { type: string } }
+        - { in: query, name: q, schema: { type: string } }
+        - { in: query, name: tenant, schema: { type: integer } }
+        - { in: query, name: deleted, schema: { type: boolean } }
+      responses:
+        '200': { description: JSON payload for the record set page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Record set · Store (master feature set)
+      parameters:
+        - { in: path, name: resource, required: true, schema: { type: string } }
+      responses:
+        '201': { description: JSON payload for the record set page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/records/{resource}/export.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Record set · Export (master feature set)
+      parameters:
+        - { in: path, name: resource, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload for the record set page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/records/{resource}/{id}:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Record set · Update (master feature set)
+      parameters:
+        - { in: path, name: resource, required: true, schema: { type: string } }
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: JSON payload for the record set page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Record set · Destroy (master feature set) — soft delete with a mandatory typed reason for extended admin tables
+      description: Extended admin lists move the row to the bin (deleted_at) and demand `reason` (422 without); the reason, actor, IP and the row snapshot are hashed into the audit chain.
+      parameters:
+        - { in: path, name: resource, required: true, schema: { type: string } }
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, properties: { reason: { type: string, maxLength: 500 } } }
+      responses:
+        '200': { description: JSON payload with the deleted id and soft flag }
+        '422': { description: Reason required }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Record set · Toggle (master feature set)
+      parameters:
+        - { in: path, name: resource, required: true, schema: { type: string } }
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: JSON payload for the record set page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/records/{resource}/{id}/restore:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Record set · Restore a soft-deleted row (extended admin set)
+      description: Brings a row from the bin (?deleted=1) back. Main admin only; written to the audit chain with the actor IP.
+      parameters:
+        - { in: path, name: resource, required: true, schema: { type: string } }
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: JSON payload with the restored row }
+        '422': { description: Row is not in the bin }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/account:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Account (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Update account (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/account/security:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Security (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Update security (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/account/kyc:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Submit kyc (master feature set)
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/account/sessions:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Sessions (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/account/sessions/{id}:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Revoke session (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/account/login-events:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Login events (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/api-keys:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Api keys (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Create api key (master feature set)
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/api-keys/{id}:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Revoke api key (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/notifications:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Notifications (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/notifications/{id}/read:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Mark notification read (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/notifications/read-all:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Mark all notifications read (master feature set)
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/digest:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Digest (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Update digest (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/onboarding:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Onboarding (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/onboarding/{step}/complete:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Complete onboarding step (master feature set)
+      parameters:
+        - { in: path, name: step, required: true, schema: { type: string } }
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/packages/{id}/clone:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Clone package (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/packages/bulk:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Bulk packages (master feature set)
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/bulk:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Bulk log (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/package-payment-methods:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Package payment methods (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Set package payment method (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/payment-methods/{code}/test:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Test payment method (master feature set)
+      parameters:
+        - { in: path, name: code, required: true, schema: { type: string } }
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/payments/{id}/retry:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Retry payment (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/payment-retries:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Payment retries (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/refunds:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Refunds (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Request refund (master feature set)
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/routers/{id}/remote-command:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Remote command (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/routers/{id}/detect:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Detect router (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/routers/{id}/type:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Set router type (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/shaping-profiles:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Enabled hotspot and PPPoE shaping profiles a package can be linked to
+      responses:
+        '200': { description: 'rows: id, name, kind, download_kbps, upload_kbps, burst_download_kbps, burst_upload_kbps' }
+        '401': { description: Unauthenticated }
+  /api/reseller/routers/{id}/sync-profiles:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Push the enabled shaping profiles to a router (kilobits, into the table of each profile's kind)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: 'status, message and profiles[] with the rate_limit written; simple queues are reported as skipped' }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/routers/{id}/failover:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Failover (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/router-sync-runs:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Sync runs (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/radius/overview:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Radius overview (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/radius/sync:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Radius sync (master feature set)
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/routers/{id}/radius/reconcile:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Radius reconcile (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/radius/cleanup:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Radius cleanup (master feature set)
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/radius/export.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Radius export (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/themes/versions:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Theme versions (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Publish theme version (master feature set)
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/themes/versions/{id}/activate:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Activate theme version (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/themes/qr:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Qr (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/portal/analytics:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Portal analytics (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/ab-tests/{id}/conclude:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Conclude ab test (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/speed-tests:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Speed tests (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/guest-passes:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Guest passes (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Create guest passes (master feature set)
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/referral-links:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Referral links (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Create referral link (master feature set)
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/custom-domains:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Custom domains (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Add custom domain (master feature set)
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/custom-domains/{id}/verify:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Verify custom domain (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/custom-domains/{id}:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Delete custom domain (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/sandbox:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Sandbox transactions (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Sandbox transaction (master feature set)
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/kpis:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Kpis (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/analytics/compare:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Compare (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/analytics/realtime:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Realtime map (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/reports/run:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Report run (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/alerts:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Alerts evaluate (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/sla:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Sla desk (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/email-previews:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Email previews (master feature set)
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/email-previews/{id}/send:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Email send (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/sales-points/{id}:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Update sales point (master feature set)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/whatsapp/test-connection:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Reseller console · Whatsapp test (master feature set)
+      responses:
+        '201': { description: JSON payload for the reseller console page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/records/{resource}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Record set · Index (master feature set)
+      parameters:
+        - { in: path, name: resource, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload for the record set page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Record set · Store (master feature set)
+      parameters:
+        - { in: path, name: resource, required: true, schema: { type: string } }
+      responses:
+        '201': { description: JSON payload for the record set page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/records/{resource}/export.csv:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: Record set · Export (master feature set)
+      parameters:
+        - { in: path, name: resource, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload for the record set page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/records/{resource}/{id}:
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Record set · Update (master feature set)
+      parameters:
+        - { in: path, name: resource, required: true, schema: { type: string } }
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: JSON payload for the record set page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Record set · Destroy (master feature set)
+      parameters:
+        - { in: path, name: resource, required: true, schema: { type: string } }
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: JSON payload for the record set page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/records/{resource}/{id}/toggle:
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Record set · Toggle (master feature set)
+      parameters:
+        - { in: path, name: resource, required: true, schema: { type: string } }
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: JSON payload for the record set page }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  # EXTENDED FEATURES:BEGIN
+  /api/public/ext/info:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · publicInfo"
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/public/ext/legal/{kind}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · legal"
+      parameters:
+        - { in: path, name: kind, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/public/ext/dsr:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · dsrRequest"
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/investor/{token}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · investor"
+      parameters:
+        - { in: path, name: token, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/{slug}/ext/recommendations:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · recommendations"
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/{slug}/ext/info:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · info"
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/{slug}/ext/faq:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · faq"
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/{slug}/ext/chat:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · chat"
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/{slug}/ext/nps:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · nps"
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/{slug}/ext/feedback:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · feedback"
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/{slug}/ext/track:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · track"
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/session:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · session"
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/session/pause:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · pause"
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/session/resume:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · resume"
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/session/extend:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · extend"
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/loyalty:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · loyalty"
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/loyalty/redeem:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · redeemPoints"
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/wallet:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · wallet"
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/family:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · family"
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · addFamilyMember"
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/family/{id}:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · removeFamilyMember"
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/devices:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · devices"
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/devices/trust:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · trustDevice"
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/devices/{id}:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · revokeDevice"
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/push/subscribe:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · pushSubscribe"
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/push/test:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · pushTest"
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/schedule:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · schedulePurchase"
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/schedules:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · schedules"
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/schedules/{id}:
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · cancelSchedule"
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/usage:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · usage"
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/ext/offers:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · offers"
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/{slug}/ext/insights:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · insights"
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/{slug}/ext/grace-offer:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · graceOffer"
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/{slug}/ext/upgrade/quote:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · upgradeQuote"
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/portal/{slug}/ext/paybill/verify:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "Portal / public extension · paybillVerify"
+      parameters:
+        - { in: path, name: slug, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/insights/{key}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Console insight (admin) — live numbers behind an admin page"
+      parameters:
+        - { in: path, name: key, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/insights/{key}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Console insight (reseller) — live numbers behind a reseller page"
+      parameters:
+        - { in: path, name: key, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/auth/webauthn/options:
+    post:
+      summary: "WebAuthn assertion options for an open 2FA challenge"
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/auth/webauthn/verify:
+    post:
+      summary: "Verify a WebAuthn assertion (completes the admin challenge)"
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/auth/webauthn/options:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "WebAuthn registration options (admin, opt-in)"
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/auth/webauthn/register:
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "Register a WebAuthn credential (admin, opt-in)"
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /trust-center:
+    get:
+      summary: "Public trust centre (HTML)"
+      responses:
+        '200': { description: HTML page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /privacy-center:
+    get:
+      summary: "Public privacy centre (HTML)"
+      responses:
+        '200': { description: HTML page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /privacy/request:
+    get:
+      summary: "Data-subject request form (HTML)"
+      responses:
+        '200': { description: HTML page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /.well-known/security.txt:
+    get:
+      summary: "security.txt (RFC 9116)"
+      responses:
+        '200': { description: HTML page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /admin-manifest.webmanifest:
+    get:
+      summary: "Admin console PWA manifest"
+      responses:
+        '200': { description: HTML page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /investor/{token}:
+    get:
+      summary: "Investor / partner view (HTML)"
+      parameters:
+        - { in: path, name: token, required: true, schema: { type: string } }
+      responses:
+        '200': { description: HTML page }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/admin/ext/{action}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Admin extension action (GET: download or open)"
+      parameters:
+        - { in: path, name: action, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "Admin extension action"
+      parameters:
+        - { in: path, name: action, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  /api/reseller/ext/{action}:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "Reseller extension action (GET: download or open)"
+      parameters:
+        - { in: path, name: action, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: "Reseller extension action"
+      parameters:
+        - { in: path, name: action, required: true, schema: { type: string } }
+      responses:
+        '200': { description: JSON payload }
+        '422': { description: Validation failed }
+        '401': { description: Unauthenticated }
+        '403': { description: Role or scope not permitted }
+  # EXTENDED FEATURES:END
+  # ROUND 4: SCIM v2 provisioning (AM.163). Bearer = the directory token issued by POST /api/admin/ext/scim/token (verified as a hash).
+  /api/scim/v2/Users:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: SCIM Users of the directory (one reseller's workspace members, or platform administrators when the directory has no tenant); filter userName eq "…" supported
+      parameters:
+        - { in: query, name: filter, schema: { type: string } }
+        - { in: query, name: startIndex, schema: { type: integer } }
+        - { in: query, name: count, schema: { type: integer } }
+      responses:
+        '200': { description: SCIM ListResponse }
+        '401': { description: Missing, unknown or disabled directory token }
+    post:
+      security: [{ bearerAuth: [] }]
+      summary: Create a console user from the identity provider (userName = e-mail; roles[0].value = owner|manager|operator|agent; active adds the workspace membership)
+      responses:
+        '201': { description: SCIM User resource }
+        '409': { description: E-mail already exists }
+        '401': { description: Missing, unknown or disabled directory token }
+  /api/scim/v2/Users/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: One SCIM User
+      responses:
+        '200': { description: SCIM User resource }
+        '404': { description: Not in this directory }
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: PatchOp on a User (replace/add/remove of active, name.*, phoneNumbers, roles; active=false removes the workspace membership)
+      responses:
+        '200': { description: Updated SCIM User resource }
+        '404': { description: Not in this directory }
+    put:
+      security: [{ bearerAuth: [] }]
+      summary: Same as PATCH (identity providers that use PUT)
+      responses:
+        '200': { description: Updated SCIM User resource }
+    delete:
+      security: [{ bearerAuth: [] }]
+      summary: Deactivate (removes the reseller membership; the user row is kept for the audit trail)
+      responses:
+        '204': { description: Deactivated }
+  /api/scim/v2/Groups:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: "SCIM Groups (one group per directory: the reseller workspace, or platform administrators)"
+      responses:
+        '200': { description: SCIM ListResponse with one Group }
+        '401': { description: Missing, unknown or disabled directory token }
+  /api/scim/v2/Groups/{id}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: integer } }
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: One SCIM Group with its members
+      responses:
+        '200': { description: SCIM Group resource }
+        '404': { description: Not this directory's group }
+    patch:
+      security: [{ bearerAuth: [] }]
+      summary: Add or remove Group members (user ids)
+      responses:
+        '200': { description: Updated SCIM Group resource }
+        '404': { description: Not this directory's group }
+  /api/scim/v2/ServiceProviderConfig:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: SCIM service provider configuration (patch supported, bulk not)
+      responses:
+        '200': { description: ServiceProviderConfig }
+  /api/scim/v2/ResourceTypes:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: SCIM resource types (User, Group)
+      responses:
+        '200': { description: ResourceTypes }
+  /api/scim/v2/Schemas:
+    get:
+      security: [{ bearerAuth: [] }]
+      summary: SCIM schemas served
+      responses:
+        '200': { description: Schemas }

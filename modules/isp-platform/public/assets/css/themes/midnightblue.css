@@ -1,0 +1,51 @@
+/* Theme: Midnightblue */
+:root {
+  --theme-primary: #1d4ed8;
+  --theme-secondary: #3b82f6;
+  --theme-bg: #070c1e;
+  --theme-card: #0e1838;
+  --theme-border: rgba(59, 130, 246, 0.3);
+  --theme-radius: 8px;
+  --theme-shadow: 0 4px 16px rgba(0, 0, 0, 0.4);
+}
+
+body.theme-midnightblue {
+  background: var(--theme-bg);
+  color: #f8fafc;
+}
+
+.theme-midnightblue .portal-header {
+  border-bottom: 1px solid var(--theme-border);
+  background: var(--theme-card);
+}
+
+.theme-midnightblue .package-card {
+  background: var(--theme-card);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius);
+  box-shadow: var(--theme-shadow);
+  transition: transform 0.2s, border-color 0.2s;
+}
+
+.theme-midnightblue .package-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--theme-primary);
+}
+
+.theme-midnightblue .btn-pay {
+  background: linear-gradient(135deg, var(--theme-primary), var(--theme-secondary));
+  color: #ffffff;
+  border-radius: var(--theme-radius);
+  border: none;
+  font-weight: 700;
+}
+
+.theme-midnightblue .btn-pay:hover {
+  opacity: 0.92;
+}
+
+.theme-midnightblue .badge-featured {
+  background: var(--theme-primary);
+  color: #ffffff;
+  font-weight: 700;
+}

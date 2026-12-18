@@ -1,0 +1,42 @@
+/* Dark console theme (12.06). Every rule is scoped to [data-theme="dark"], so the light theme - the only one
+   applied unless a reseller explicitly switches - is byte-for-byte the existing design. Colours mirror the
+   brand (navy/emerald/gold) at dark values; no layout, spacing or typography changes. */
+[data-theme="dark"] body{background:#0b1230;color:#e6ebf7}
+[data-theme="dark"] .dashbar{background:#0f1838;border-bottom:1px solid #1c2a55}
+[data-theme="dark"] .dashbar a,[data-theme="dark"] .dashbar a:visited{color:#e6ebf7}
+[data-theme="dark"] .dashbar select,[data-theme="dark"] .panel select,[data-theme="dark"] select{background:#121c40;color:#e6ebf7;border:1px solid #26356b}
+[data-theme="dark"] .metric,[data-theme="dark"] .panel{background:#111a3d;box-shadow:0 5px 20px #00000055}
+[data-theme="dark"] .panel h2,[data-theme="dark"] .panel h3,[data-theme="dark"] .welcome h1{color:#f3f6ff}
+[data-theme="dark"] .metric small,[data-theme="dark"] .empty,[data-theme="dark"] .smslist small,[data-theme="dark"] .tpl-card small,[data-theme="dark"] .muted,[data-theme="dark"] small{color:#a3b1d1}
+[data-theme="dark"] .panel input,[data-theme="dark"] .panel textarea,[data-theme="dark"] .tpl-fields input,[data-theme="dark"] input,[data-theme="dark"] textarea{background:#0f1838;color:#e6ebf7;border-color:#26356b}
+[data-theme="dark"] .panel input::placeholder,[data-theme="dark"] .panel textarea::placeholder{color:#7f8fb5}
+[data-theme="dark"] .panel th,[data-theme="dark"] .panel td{border-bottom-color:#1f2c57}
+[data-theme="dark"] .panel th{color:#a3b1d1}
+[data-theme="dark"] .smslist article{border-bottom-color:#1f2c57}
+[data-theme="dark"] .status{color:#4ade80}
+[data-theme="dark"] .msg.ok{color:#4ade80}
+[data-theme="dark"] .logout{background:#1a2a5e!important;color:#e6ebf7!important}
+[data-theme="dark"] .notice{background:#3a3210;color:#ffe9a8}
+[data-theme="dark"] .tpl-card{background:#121c40;border-color:#26356b}
+[data-theme="dark"] .tpl-card:hover,[data-theme="dark"] .tpl-card.selected{border-color:#facc15}
+[data-theme="dark"] .tpl-card.selected{box-shadow:0 0 0 3px #facc1533}
+[data-theme="dark"] .tpl-fields label,[data-theme="dark"] .tpl-upload{color:#e6ebf7}
+[data-theme="dark"] .tpl-actions .ghost{background:#1a2a5e;color:#e6ebf7}
+[data-theme="dark"] .tpl-frame{background:#0b1230;border-color:#26356b}
+[data-theme="dark"] code{background:#1a2a5e;color:#ffe9a8;padding:1px 5px;border-radius:5px}
+[data-theme="dark"] pre{background:#0b1230;color:#e6ebf7;border:1px solid #26356b}
+[data-theme="dark"] .dashbar button.theme-toggle{background:#1a2a5e}
+/* Overview analytics + health tiles (13.03) */
+[data-theme="dark"] .health-tile{background:#111a3d;border-color:#26356b}
+[data-theme="dark"] .health-tile.ok{border-color:#2f6b45}
+[data-theme="dark"] .health-tile.warn{border-color:#7a5a12}
+[data-theme="dark"] .health-tile.bad{border-color:#7a2e35}
+[data-theme="dark"] .chart .bar{fill:#5b8cff}
+[data-theme="dark"] .chart .bar.zero{fill:#26356b}
+[data-theme="dark"] .chart text{fill:#a3b1d1}
+[data-theme="dark"] .chart .axis{stroke:#26356b}
+[data-theme="dark"] .health-tile .bar,[data-theme="dark"] .ov-meter .meter,[data-theme="dark"] .mini-bar{background:#1c2a55}
+[data-theme="dark"] .ov-services .kv{color:#a3b1d1}
+[data-theme="dark"] .ov-services .kv b{color:#f3f6ff}
+[data-theme="dark"] #consoleDrawer{background:#0f1838}
+[data-theme="dark"] button.drawer-toggle,[data-theme="dark"] #consoleDrawer .drawer-close{background:#121c40;color:#e6ebf7;border-color:#26356b}

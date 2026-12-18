@@ -1,0 +1,51 @@
+/* Theme: Solarflare */
+:root {
+  --theme-primary: #eab308;
+  --theme-secondary: #f59e0b;
+  --theme-bg: #1a1403;
+  --theme-card: #2e2307;
+  --theme-border: rgba(234, 179, 8, 0.4);
+  --theme-radius: 12px;
+  --theme-shadow: 0 8px 25px rgba(234, 179, 8, 0.3);
+}
+
+body.theme-solarflare {
+  background: var(--theme-bg);
+  color: #f8fafc;
+}
+
+.theme-solarflare .portal-header {
+  border-bottom: 1px solid var(--theme-border);
+  background: var(--theme-card);
+}
+
+.theme-solarflare .package-card {
+  background: var(--theme-card);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius);
+  box-shadow: var(--theme-shadow);
+  transition: transform 0.2s, border-color 0.2s;
+}
+
+.theme-solarflare .package-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--theme-primary);
+}
+
+.theme-solarflare .btn-pay {
+  background: linear-gradient(135deg, var(--theme-primary), var(--theme-secondary));
+  color: #ffffff;
+  border-radius: var(--theme-radius);
+  border: none;
+  font-weight: 700;
+}
+
+.theme-solarflare .btn-pay:hover {
+  opacity: 0.92;
+}
+
+.theme-solarflare .badge-featured {
+  background: var(--theme-primary);
+  color: #ffffff;
+  font-weight: 700;
+}
