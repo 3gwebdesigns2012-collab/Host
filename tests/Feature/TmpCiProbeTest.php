@@ -8,12 +8,12 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
-/** TEMPORARY CI probe v4 — deleted before merge. */
+/** TEMPORARY CI probe v5 — deleted before merge. */
 class TmpCiProbeTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_probe_compiled_view_line(): void
+    public function test_probe_isp_exception(): void
     {
         $admin = User::query()->create([
             'tenant_id' => 1, 'name' => 'Probe Admin', 'email' => 'probe-admin@example.test',
@@ -21,18 +21,20 @@ class TmpCiProbeTest extends TestCase
         ]);
         $resp = $this->actingAs($admin)->get('/portal/isp');
         $ex = $resp->exception;
-        $file = $ex ? (string) $ex->getFile() : '';
-        $line = $ex ? $ex->getLine() : 0;
-        $ctx = 'nofile:'.$file;
-        if ($file !== '' && is_file($file)) {
-            $lines = file($file);
-            $slice = [];
-            for ($i = max(0, $line - 4); $i < min(count($lines), $line + 3); $i++) {
-                $slice[] = ($i + 1).':'.trim(substr($lines[$i], 0, 150));
-            }
-            $ctx = implode(' || ', $slice);
+        $path = $ex ? (string) $ex->getFile() : '';
+        $orig = $resp->original;
+        $sec = 'notview';
+        if (is_object($orig) && method_exists($orig, 'getData')) {
+            $d = $orig->getData();
+            $sec = isset($d['section']) ? var_export($d['section'], true) : 'nosectionkey';
         }
-        $this->fail('CMP L'.$line.' '.$ctx);
+        $tail = '';
+        if ($path !== '' && is_file($path)) {
+            $lines = file($path);
+            $n = $ex->getLine();
+            $tail = ' @'.basename($path).':'.$n.' => '.trim(substr($lines[$n - 1] ?? '', 0, 120));
+        }
+        $this->fail('ISP ex='.($ex ? get_class($ex).':'.$ex->getMessage() : 'none').' sec='.$sec.$tail);
     }
 
     public function test_probe_orders_body(): void
@@ -43,9 +45,12 @@ class TmpCiProbeTest extends TestCase
         ]);
         $resp = $this->actingAs($client)->get('/portal/orders');
         $body = (string) $resp->getContent();
-        $a = strpos($body, '[SEC=');
         $b = strpos($body, '[SEC-END=');
-        $mid = $a !== false && $b !== false && $b > $a ? substr($body, $a, min(430, $b - $a)) : 'no-mid a='.var_export($a, true).' b='.var_export($b, true);
-        $this->fail('MID '.preg_replace('/\s+/', ' ', $mid));
+        $tail = $b !== false ? substr($body, max(0, $b - 340), 340) : 'no-end';
+        $marks = [];
+        foreach (['BR-SERVICES-OK' => 'srv', 'BR-ISP-OK' => 'isp', 'BR-DOMAINS-OK' => 'dom', 'BR-SUPPORT-OK' => 'sup', 'BR-SEO-OK' => 'seo', 'BR-BILLING-OK' => 'bil', 'BR-DOWNLOADS-OK' => 'dl', 'BR-DEVELOPERS-OK' => 'dev', 'BR-ADMIN-OK' => 'adm', 'Provider setup is explicit' => 'ELSE', 'Status history' => 'hist', 'Open balance' => 'bal'] as $needle => $flag) {
+            if (str_contains($body, $needle)) { $marks[] = $flag; }
+        }
+        $this->fail('ORD marks=['.implode(',', $marks).'] tail='.preg_replace('/\s+/', ' ', $tail));
     }
 }
