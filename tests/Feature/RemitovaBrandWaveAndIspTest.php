@@ -39,7 +39,11 @@ class RemitovaBrandWaveAndIspTest extends TestCase
     public function test_footer_wave_renders_general_brand_colours_on_other_tlds(): void
     {
         config(['app.url' => 'https://remitova.example.com']);
-        DB::table('tenants')->where('is_primary', true)->update(['country_name' => '']);
+        // BrandingConfig overlays the bound tenant instance, so override it directly
+        // (a boot-time binding would not see a later DB update).
+        $tenant = \App\Models\Tenant::query()->where('is_primary', true)->firstOrFail();
+        $tenant->country_name = '';
+        $this->app->instance('tenant', $tenant);
 
         $this->get('/')->assertOk()
             ->assertSee('#211d4c')

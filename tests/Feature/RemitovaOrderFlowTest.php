@@ -44,6 +44,12 @@ class RemitovaOrderFlowTest extends TestCase
             'details' => json_encode(['type' => 'hosting']),
             'created_at' => now(), 'updated_at' => now(),
         ]);
+        DB::table('remitova_order_items')->insert([
+            'order_id' => $orderId, 'description' => 'Standard flow line item',
+            'product_type' => 'service', 'quantity' => 1,
+            'unit_price' => 10, 'amount' => 10, 'currency' => 'USD',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
         OrderLifecycle::recordCreated($orderId, $status, 'customer', $client->id, $client->email);
 
         return $orderId;
@@ -108,12 +114,15 @@ class RemitovaOrderFlowTest extends TestCase
 
     public function test_order_numbers_follow_the_ord_year_sequence_format_and_stay_unique(): void
     {
-        $first = OrderNumber::next();
+        $client = $this->makeClient('ordernum@example.test');
+        $orderId = $this->makeOrder($client); // allocates and persists sequence #1
+        $first = (string) DB::table('remitova_orders')->where('id', $orderId)->value('number');
         $second = OrderNumber::next();
 
         $this->assertMatchesRegularExpression('/^ORD-\d{4}-\d{6}$/', $first);
         $this->assertNotSame($first, $second);
-        $this->assertSame(1, substr_count($first, '-'));
+        $this->assertSame(2, substr_count($first, '-'));
+        $this->assertDoesNotMatchRegularExpression('/^ORD-\d{4}-000000$/', $first);
     }
 
     public function test_payment_marks_order_paid_then_processing_and_begins_idempotent_fulfillment(): void
@@ -127,14 +136,16 @@ class RemitovaOrderFlowTest extends TestCase
             'configuration' => json_encode(['type' => 'hosting']),
             'created_at' => now(), 'updated_at' => now(),
         ]);
+        $flowLines = [['description' => 'Flow test instance', 'quantity' => 1, 'unit_price' => 10, 'amount' => 10, 'currency' => 'USD']];
         $invoiceId = DB::table('remitova_invoices')->insertGetId([
             'number' => 'INV-FLOW-'.strtoupper(bin2hex(random_bytes(4))),
             'user_id' => $client->id, 'tenant_id' => 1, 'order_id' => $orderId,
             'service_instance_id' => $instanceId, 'status' => 'due',
             'issued_at' => now()->toDateString(), 'due_at' => now()->addDays(7)->toDateString(),
             'subtotal' => 10, 'tax_total' => 0, 'total' => 10, 'amount_paid' => 0,
-            'currency' => 'USD', 'lines' => json_encode([['description' => 'Flow test instance', 'quantity' => 1, 'unit_price' => 10, 'amount' => 10, 'currency' => 'USD']]),
-            'immutable_hash' => hash('sha256', 'flow'), 'created_at' => now(), 'updated_at' => now(),
+            'currency' => 'USD', 'lines' => json_encode($flowLines),
+            'immutable_hash' => hash('sha256', json_encode($flowLines)),
+            'created_at' => now(), 'updated_at' => now(),
         ]);
 
         $this->actingAs($client);
@@ -374,6 +385,17 @@ class RemitovaOrderFlowTest extends TestCase
     {
         $client = $this->makeClient('jobs-flow@example.test');
         $orderId = $this->makeOrder($client, 'processing');
+        // The hosting job only proceeds past its guard when a fully paid invoice exists.
+        DB::table('remitova_invoices')->insert([
+            'number' => 'INV-JOBS-'.strtoupper(bin2hex(random_bytes(3))),
+            'user_id' => $client->id, 'tenant_id' => 1, 'order_id' => $orderId,
+            'status' => 'paid', 'issued_at' => now()->toDateString(),
+            'due_at' => now()->toDateString(), 'subtotal' => 10, 'tax_total' => 0,
+            'total' => 10, 'amount_paid' => 10, 'currency' => 'USD',
+            'lines' => json_encode([['description' => 'Standard flow line item', 'quantity' => 1, 'unit_price' => 10, 'amount' => 10, 'currency' => 'USD']]),
+            'immutable_hash' => hash('sha256', json_encode([['description' => 'Standard flow line item', 'quantity' => 1, 'unit_price' => 10, 'amount' => 10, 'currency' => 'USD']])),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
         FulfillmentService::begin($orderId, 'hosting_provision', 'HostingProvisioner');
         $key = FulfillmentService::keyFor('hosting_provision', $orderId);
 

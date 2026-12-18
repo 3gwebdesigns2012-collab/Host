@@ -152,6 +152,7 @@ final class FulfillmentService
         }
         DB::table('remitova_order_fulfillments')->where('id', $row->id)->update([
             'status' => self::STATUS_QUEUED,
+            'attempts' => 0, // a manual retry earns a fresh backoff budget
             'next_retry_at' => now(),
             'last_error' => null,
             'updated_at' => now(),
