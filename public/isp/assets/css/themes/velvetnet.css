@@ -1,0 +1,51 @@
+/* Theme: Velvetnet */
+:root {
+  --theme-primary: #c026d3;
+  --theme-secondary: #e879f9;
+  --theme-bg: #1f0924;
+  --theme-card: #381142;
+  --theme-border: rgba(192, 38, 211, 0.4);
+  --theme-radius: 18px;
+  --theme-shadow: 0 12px 30px rgba(192, 38, 211, 0.25);
+}
+
+body.theme-velvetnet {
+  background: var(--theme-bg);
+  color: #f8fafc;
+}
+
+.theme-velvetnet .portal-header {
+  border-bottom: 1px solid var(--theme-border);
+  background: var(--theme-card);
+}
+
+.theme-velvetnet .package-card {
+  background: var(--theme-card);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius);
+  box-shadow: var(--theme-shadow);
+  transition: transform 0.2s, border-color 0.2s;
+}
+
+.theme-velvetnet .package-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--theme-primary);
+}
+
+.theme-velvetnet .btn-pay {
+  background: linear-gradient(135deg, var(--theme-primary), var(--theme-secondary));
+  color: #ffffff;
+  border-radius: var(--theme-radius);
+  border: none;
+  font-weight: 700;
+}
+
+.theme-velvetnet .btn-pay:hover {
+  opacity: 0.92;
+}
+
+.theme-velvetnet .badge-featured {
+  background: var(--theme-primary);
+  color: #ffffff;
+  font-weight: 700;
+}

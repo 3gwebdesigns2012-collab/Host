@@ -1,0 +1,33 @@
+Options -Indexes
+
+# A project root may temporarily be the domain document root on shared hosting.
+# Keep environment/configuration files private even during that compatibility period.
+<FilesMatch "(^[.]|[.]env$|[.]log$|composer[.](json|lock)$|^artisan$|^phpunit[.]xml$|[.](sqlite|sqlite3|db|sql|zip|part)$)">
+  Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # A verified archive is staged before cleanup; it must remain private while the installer runs.
+  RewriteRule ^[.]netbill-stage-[^/]+(?:/|$) - [F,L]
+
+  # The short-lived deployment installer is bearer-token protected and removes itself.
+  # It is also uploaded to public/ for hosts whose document root already points there.
+  RewriteRule ^deploy-once[.]php$ - [L]
+
+  # No application PHP files execute from the private project root.
+  RewriteRule ^(?!deploy-once[.]php$).+[.]php$ - [F,L,NC]
+
+  # Project-root fallback for hosts that cannot set the document root directly.
+  # Prefer serving <application-root>/public or <application-root>/public_html instead.
+  RewriteCond %{DOCUMENT_ROOT}/public/index.php -f
+  RewriteCond %{REQUEST_URI} !^/public(?:/|$) [NC]
+  RewriteRule ^(.*)$ public/$1 [L]
+
+  # Fallback only for releases without public/; a directly served public_html/ uses its own .htaccess.
+  RewriteCond %{DOCUMENT_ROOT}/public/index.php !-f
+  RewriteCond %{DOCUMENT_ROOT}/public_html/index.php -f
+  RewriteCond %{REQUEST_URI} !^/public_html(?:/|$) [NC]
+  RewriteRule ^(.*)$ public_html/$1 [L]
+</IfModule>

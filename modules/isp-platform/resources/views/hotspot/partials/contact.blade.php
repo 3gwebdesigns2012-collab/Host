@@ -1,0 +1,1 @@
+<div class="hs-contact">@if(!empty($brand['phone']))<span>☎ {{ $brand['phone'] }}</span>@endif @if(!empty($brand['email']))<span>✉ {{ $brand['email'] }}</span>@endif @if(!empty($brand['address']))<span>⌖ {{ $brand['address'] }}</span>@endif</div>

@@ -1,0 +1,36 @@
+Options -Indexes
+DirectoryIndex index.php
+
+# App configuration, source, logs, archives and hidden files must never be downloadable.
+<FilesMatch "(^\.|\.env|\.log$|composer\.(json|lock)$|artisan$|phpunit\.xml$|\.sqlite$|\.sql$|\.zip$|\.part$)">
+  Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # Let Laravel receive bearer and CSRF headers on Apache shared hosting.
+  RewriteCond %{HTTP:Authorization} .
+  RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+  RewriteCond %{HTTP:X-XSRF-TOKEN} .
+  RewriteRule .* - [E=HTTP_X_XSRF_TOKEN:%{HTTP:X-XSRF-TOKEN}]
+
+  # Deny sensitive project paths if someone accidentally copies them into the web root.
+  RewriteRule ^(?:app|bootstrap|config|database|docs|resources|routes|tests|vendor|webhooks|cron|installer|logs)(?:/|$) - [F,L,NC]
+
+  # The Laravel front controller and explicit health/cron helper are the only PHP entrypoints.
+  RewriteRule ^(?!index\.php$|detect\.php$|deploy-once\.php$).+\.php$ - [F,L,NC]
+  RewriteRule ^(?:detect|deploy-once)\.php$ - [L]
+
+  # Serve existing assets directly; send application routes to Laravel.
+  RewriteCond %{REQUEST_FILENAME} -f [OR]
+  RewriteCond %{REQUEST_FILENAME} -d
+  RewriteRule ^ - [L]
+  RewriteRule ^ index.php [L,QSA]
+</IfModule>
+
+<IfModule mod_headers.c>
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+</IfModule>

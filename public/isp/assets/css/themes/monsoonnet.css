@@ -1,0 +1,51 @@
+/* Theme: Monsoonnet */
+:root {
+  --theme-primary: #6366f1;
+  --theme-secondary: #4f46e5;
+  --theme-bg: #0c0e24;
+  --theme-card: #151842;
+  --theme-border: rgba(99, 102, 241, 0.4);
+  --theme-radius: 12px;
+  --theme-shadow: 0 8px 25px rgba(99, 102, 241, 0.25);
+}
+
+body.theme-monsoonnet {
+  background: var(--theme-bg);
+  color: #f8fafc;
+}
+
+.theme-monsoonnet .portal-header {
+  border-bottom: 1px solid var(--theme-border);
+  background: var(--theme-card);
+}
+
+.theme-monsoonnet .package-card {
+  background: var(--theme-card);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius);
+  box-shadow: var(--theme-shadow);
+  transition: transform 0.2s, border-color 0.2s;
+}
+
+.theme-monsoonnet .package-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--theme-primary);
+}
+
+.theme-monsoonnet .btn-pay {
+  background: linear-gradient(135deg, var(--theme-primary), var(--theme-secondary));
+  color: #ffffff;
+  border-radius: var(--theme-radius);
+  border: none;
+  font-weight: 700;
+}
+
+.theme-monsoonnet .btn-pay:hover {
+  opacity: 0.92;
+}
+
+.theme-monsoonnet .badge-featured {
+  background: var(--theme-primary);
+  color: #ffffff;
+  font-weight: 700;
+}

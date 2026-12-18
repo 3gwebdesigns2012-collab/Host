@@ -1,0 +1,29 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+/**
+ * Platform-wide settings edited by the main admin: brand, contact details, website copy,
+ * sign-in policy and reseller-lifecycle policy. One row per group; the value column holds
+ * the group's key/value map. Defaults live in App\Services\Platform\PlatformSettings so a
+ * missing row simply means "default".
+ */
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('platform_settings', function (Blueprint $t) {
+            $t->string('group', 40)->primary();
+            $t->json('value');
+            $t->foreignId('updated_by')->nullable()->constrained('users')->nullOnDelete();
+            $t->timestamps();
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('platform_settings');
+    }
+};

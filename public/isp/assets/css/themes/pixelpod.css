@@ -1,0 +1,51 @@
+/* Theme: Pixelpod */
+:root {
+  --theme-primary: #8b5cf6;
+  --theme-secondary: #f43f5e;
+  --theme-bg: #140e26;
+  --theme-card: #231842;
+  --theme-border: rgba(139, 92, 246, 0.5);
+  --theme-radius: 8px;
+  --theme-shadow: 4px 4px 0px #000;
+}
+
+body.theme-pixelpod {
+  background: var(--theme-bg);
+  color: #f8fafc;
+}
+
+.theme-pixelpod .portal-header {
+  border-bottom: 1px solid var(--theme-border);
+  background: var(--theme-card);
+}
+
+.theme-pixelpod .package-card {
+  background: var(--theme-card);
+  border: 1px solid var(--theme-border);
+  border-radius: var(--theme-radius);
+  box-shadow: var(--theme-shadow);
+  transition: transform 0.2s, border-color 0.2s;
+}
+
+.theme-pixelpod .package-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--theme-primary);
+}
+
+.theme-pixelpod .btn-pay {
+  background: linear-gradient(135deg, var(--theme-primary), var(--theme-secondary));
+  color: #ffffff;
+  border-radius: var(--theme-radius);
+  border: none;
+  font-weight: 700;
+}
+
+.theme-pixelpod .btn-pay:hover {
+  opacity: 0.92;
+}
+
+.theme-pixelpod .badge-featured {
+  background: var(--theme-primary);
+  color: #ffffff;
+  font-weight: 700;
+}

@@ -1,0 +1,53 @@
+# RemitOva platform expansion — feature-gap and delivery plan
+
+This file records the requested WHMCS-style expansion against the current repository. It is an implementation backlog, **not** a claim of WHMCS parity, provider certification, or production readiness. The product name remains RemitOva.
+
+## Existing foundations verified in this checkout
+
+| Area | Current foundation | Limits that remain |
+|---|---|---|
+| Hosting | Paid-order provisioning queue; cPanel/WHM shared hosting; generic RemitOva-contract `custom_api`; manual fulfillment; plan import/mapping; account inventory; SSO, usage snapshots, lifecycle actions, overdue policies, prorated customer upgrades | No verified Hostinger hPanel, Plesk, DirectAdmin, CyberPanel, VPS-cloud vendor, or dedicated hardware adapter. A generic custom API only works when the reseller implements the documented contract. No provider sandbox certification has been run. |
+| Domains | Domain search/order flow, one generic custom registrar contract, contact-data encryption, customer DNS/nameserver/lock/EPP actions for supported custom API domains | The generic custom registrar contract now supports paid registration and opt-in, pre-expiry renewal invoicing; full-paid renewals invoke `RenewDomain` with stable idempotency, and failures require explicit audited operator retry. No verified eNom, Namecheap, GoDaddy, OpenSRS, ResellerClub or other named registrar module exists; transfer, registry expiry/status sync, and all provider operations need provider-specific contracts and real sandbox tests. |
+| Billing and payments | Orders, invoices, payment recording, configured gateway selection, credit ledger, tax rules, quotes and recurring service records | This is not the requested complete WHMCS financial system: draft/published invoice lifecycle, immutable invoice adjustment notes, broad recurring gateway tokenization, gateway reconciliation/refunds, e-invoicing, coupons/cart, and complete recurring billing need separate implementation and tests. |
+| Customer/admin portal | Tenant-scoped operations, client service/invoice/support screens, audit logging, API credentials and role middleware | No complete parity for contacts/subaccounts, client groups, admin granular roles, full client impersonation, dashboard widget builder, full reporting/export suite, setup wizard, or all requested ticket/KB/download/announcement capabilities. |
+| SEO | Twenty deterministic free tools at `/seo/tools/free`, scoped SEO projects, portal section and service catalog foundations | They are local text/HTML utilities, not Ahrefs/Semrush data products. MoneyRobot, paid rank/backlink ingestion, scheduled site crawls, exports, API entitlements, and verified third-party integrations are not established. |
+| SMM | Public section and integration configuration foundations exist | No complete SMM provider service import, markup catalog, paid order dispatch, order status/refill/cancel sync, or reseller API dashboard is established. No named SMM vendor has been API-tested. |
+| AI / GitHub / monitoring | Generic integration settings and some platform foundations | The requested model orchestration, usage/cost accounting, customer AI tools, GitHub repository workflows, and paid rapid-ping monitoring are not complete end-to-end products. |
+| ISP billing | A separately bootstrapped Laravel ISP app is mounted at `/isp`; selected catalog, portal summary, SSO, reseller-plan fulfillment and central hotspot checkout/access paths now use a signed HMAC service boundary and can use an independent database | The complete ISP application is not a complete WHMCS-equivalent product. PHP/Composer tests, separate-database staging, payment sandbox, tenant isolation, router/RADIUS operation and full end-to-end recovery still require validation. See `docs/REMITOVA_ISP_INTEGRATION.md`. |
+
+## Delivery sequence
+
+### 1. Close and verify the hosting/domain lifecycle
+
+- Keep the implemented adapter scope explicit: cPanel/WHM, the generic RemitOva API contract, and manual handling until more adapters are verified.
+- Run the Laravel feature suite and migrations against disposable MySQL/SQLite environments as supported by the app; test duplicate payment callbacks, queue retries, provider timeouts, cross-tenant access, stale provisioning, cancellation/refund races, and credential reveal.
+- Finish the remaining synchronous admin provider-action transaction/reconciliation review before enabling live mutations.
+- Add provider-contract conformance tests for any new adapter before marking its module selectable.
+
+### 2. Define integration contracts before selling third-party services
+
+For each SEO/SMM/registrar/server vendor, record supported operations, authentication, sandbox, rate limits, idempotency, webhook signatures, failure semantics, data retention, and verified test results. Import services only after connection checks; store secrets encrypted; never show upstream credentials to clients. Build one generic adapter contract where appropriate, but do not label it compatible with a vendor until its actual API has been mapped and tested.
+
+### 3. ISP platform integration
+
+- The separately bootstrapped ISP application is bundled under `modules/isp-platform` from inspected upstream commit `5a86d0099dc964e655b2c3469b9e963b190779ae` and mounted at `/isp`; each app has its own migrations, key and database configuration.
+- The main app now calls a narrow, timestamped HMAC API for readiness, catalogs, selected portal data, SSO tickets, plan fulfillment and central hotspot bundle intent/fulfillment/access checks. It must not query the ISP database directly. Keep the ISP app database isolated; use the configured `isp_` table prefix if needed for a legacy shared database.
+- Main-site SSO tickets are created and consumed in the ISP app's own schema, with signed identity snapshots, one-use 90-second tickets, and membership rechecks. Root RemitOva payment confirmation remains authoritative for purchases initiated on `/portal/isp`.
+- Run both applications' migrations and PHP feature suites, then verify the service boundary, callback signature handling, tenant scope, queue retry, captive portal, router/RADIUS and outage recovery in a disposable deployment before production.
+
+### 4. WHMCS-style business modules
+
+Prioritize immutable invoicing/credit-debit notes, recurring billing and dunning, product groups/options/addons/coupons, quotes, domain renewal/transfer sync, ticket departments/SLAs/internal notes/KB/downloads, action-based API coverage, webhooks/hooks, client subaccounts, affiliate reporting, and administrator role/2FA controls. Each module needs tenant-scoped authorization, audit events, reversible migrations, and feature tests.
+
+### 5. SEO, SMM, AI, GitHub and monitoring products
+
+Implement these as separately permissioned products with public discovery and authenticated dashboards, but only charge for data/actions that a configured provider can actually supply. Add provider sync jobs, order state machines, usage limits, reporting and explicit fallback/manual states. Seed service catalogs as editable categories and packages; do not claim thousands of live vendor-backed services merely because catalog rows can be generated.
+
+## Integration and release gates
+
+- No unsupported named panel, registrar, payment, SEO or SMM adapter is represented as live.
+- Gateway visibility follows the admin's active configuration and currency/product restrictions.
+- A payment marks an invoice settled idempotently; provisioning/registration is dispatched only after full payment and uses a stable idempotency key where the provider contract supports it.
+- External API responses are validated and sanitized before storage or display; tenant IDs and user ownership are checked at every boundary.
+- Migrations, feature tests, queue/scheduler behavior, callback signatures, tenant isolation and provider sandbox results must pass before enabling live operations.
+- Merging is a separate release action: use the active work branch and an explicitly identified pull request after the acceptance gates pass. This roadmap does not assert that the requested feature set is complete.

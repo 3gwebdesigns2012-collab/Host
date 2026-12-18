@@ -1,0 +1,834 @@
+name: Deploy Laravel to Hostinger
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_replace:
+        description: Legacy destructive mode is disabled; YES fails closed because it replaces .env and runs migrate:fresh
+        required: true
+        type: choice
+        options:
+          - 'NO'
+          - 'YES'
+        default: 'NO'
+      bootstrap_admin:
+        description: Type YES to create the platform administrator (main_admin) or reset its password; does not replace the site or the database
+        required: false
+        type: choice
+        options:
+          - 'NO'
+          - 'YES'
+        default: 'NO'
+      incremental:
+        description: Type YES to overlay a canonical Laravel release (keeps .env, storage and the database), remove only files tracked by the previous release, then run pending migrations.
+        required: false
+        type: choice
+        options:
+          - 'NO'
+          - 'YES'
+        default: 'NO'
+      cms_seed:
+        description: "CMS release: overlays full app code; applies only CMS migrations and one PublicContentSeeder batch that publishes generated posts immediately, after checking for u546037169_bill. Requires incremental=YES; preserves .env/storage; no DB reset."
+        required: false
+        type: choice
+        options:
+          - 'NO'
+          - 'YES'
+        default: 'NO'
+      clean_preserve:
+        description: YES to reinstall only after verifying FTP app root and hPanel <app-root>/public or <app-root>/public_html; preserves .env, storage/uploads, .well-known and SQLite files; pending migrations only.
+        required: false
+        type: choice
+        options:
+          - 'NO'
+          - 'YES'
+        default: 'NO'
+      confirmed_document_root:
+        description: Exact absolute document-root path currently shown in hPanel; preserve modes accept the confirmed app-root/public or app-root/public_html path because this workflow cannot change hPanel.
+        required: false
+        type: string
+      admin_email:
+        description: Administrator e-mail (only when the BOOTSTRAP_ADMIN_EMAIL secret is not set)
+        required: false
+        type: string
+      ftp_dir:
+        description: FTP-relative Laravel application-root path (preserve modes require an existing .env here; use ./ if FTP starts in the app root); overrides HOSTINGER_FTP_DIR
+        required: false
+        type: string
+      site_url:
+        description: Public site origin for homepage and Laravel health verification (for example https://example.com); overrides SITE_URL
+        required: false
+        type: string
+      admin_password:
+        description: Administrator password, 12+ characters (only when BOOTSTRAP_ADMIN_PASSWORD is not set; dispatch inputs are visible on the run page, so prefer the secret)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: ${{ inputs.confirm_replace == 'YES' || inputs.bootstrap_admin == 'YES' || inputs.incremental == 'YES' || inputs.cms_seed == 'YES' || inputs.clean_preserve == 'YES' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Prefer the canonical HOSTINGER_* secrets when present, so freshly rotated credentials/endpoints
+      # do not get silently shadowed by stale repository variables. Legacy aliases remain fallbacks.
+      FTP_SERVER: ${{ secrets.HOSTINGER_FTP_SERVER || vars.HOSTINGER_FTP_SERVER || vars.FTP_SERVER || secrets.FTP_SERVER }}
+      FTP_USERNAME: ${{ secrets.HOSTINGER_FTP_USERNAME || vars.HOSTINGER_FTP_USERNAME || vars.FTP_USERNAME || secrets.FTP_USERNAME }}
+      FTP_PASSWORD: ${{ secrets.HOSTINGER_FTP_PASSWORD || secrets.FTP_PASSWORD }}
+      FTP_PORT: ${{ secrets.HOSTINGER_FTP_PORT || vars.HOSTINGER_FTP_PORT || vars.FTP_PORT || secrets.FTP_PORT || '21' }}
+      FTP_DIR: ${{ inputs.ftp_dir || vars.HOSTINGER_FTP_DIR || secrets.HOSTINGER_FTP_DIR || vars.FTP_DIR || secrets.FTP_DIR }}
+      CONFIRMED_DOCUMENT_ROOT: ${{ inputs.confirmed_document_root }}
+      SITE_URL: ${{ inputs.site_url || vars.SITE_URL || secrets.SITE_URL }}
+      DB_HOST: ${{ vars.DB_HOST || secrets.DB_HOST || 'localhost' }}
+      DB_PORT: ${{ vars.DB_PORT || secrets.DB_PORT || '3306' }}
+      DB_DATABASE: ${{ vars.DB_DATABASE || secrets.DB_DATABASE }}
+      DB_USERNAME: ${{ vars.DB_USERNAME || secrets.DB_USERNAME }}
+      DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+      APP_KEY_CONFIGURED: ${{ secrets.APP_KEY || vars.APP_KEY }}
+      BOOTSTRAP_ADMIN_EMAIL: ${{ secrets.BOOTSTRAP_ADMIN_EMAIL || vars.BOOTSTRAP_ADMIN_EMAIL }}
+      BOOTSTRAP_ADMIN_PASSWORD: ${{ secrets.BOOTSTRAP_ADMIN_PASSWORD || vars.BOOTSTRAP_ADMIN_PASSWORD }}
+      ADMIN_EMAIL: ${{ secrets.BOOTSTRAP_ADMIN_EMAIL || vars.BOOTSTRAP_ADMIN_EMAIL || inputs.admin_email }}
+      ADMIN_PASSWORD: ${{ secrets.BOOTSTRAP_ADMIN_PASSWORD || vars.BOOTSTRAP_ADMIN_PASSWORD || inputs.admin_password }}
+      # Production settings. Empty ones are left out of .env (and left untouched on an incremental deploy).
+      ACCESS_CONTROL_TOKEN: ${{ secrets.ACCESS_CONTROL_TOKEN || vars.ACCESS_CONTROL_TOKEN }}
+      MAIL_MAILER: ${{ vars.MAIL_MAILER || secrets.MAIL_MAILER }}
+      MAIL_HOST: ${{ vars.MAIL_HOST || secrets.MAIL_HOST }}
+      MAIL_PORT: ${{ vars.MAIL_PORT || secrets.MAIL_PORT }}
+      MAIL_USERNAME: ${{ vars.MAIL_USERNAME || secrets.MAIL_USERNAME }}
+      MAIL_PASSWORD: ${{ secrets.MAIL_PASSWORD }}
+      MAIL_SCHEME: ${{ vars.MAIL_SCHEME || secrets.MAIL_SCHEME }}
+      MAIL_FROM_ADDRESS: ${{ vars.MAIL_FROM_ADDRESS || secrets.MAIL_FROM_ADDRESS }}
+      MAIL_FROM_NAME: ${{ vars.MAIL_FROM_NAME || secrets.MAIL_FROM_NAME }}
+      MAIL_EHLO_DOMAIN: ${{ vars.MAIL_EHLO_DOMAIN || secrets.MAIL_EHLO_DOMAIN }}
+      SNAPCASHPAY_BASE_URL: ${{ vars.SNAPCASHPAY_BASE_URL || secrets.SNAPCASHPAY_BASE_URL }}
+      SNAPCASHPAY_API_KEY: ${{ secrets.SNAPCASHPAY_API_KEY || vars.SNAPCASHPAY_API_KEY }}
+      SNAPCASHPAY_WEBHOOK_SECRET: ${{ secrets.SNAPCASHPAY_WEBHOOK_SECRET || vars.SNAPCASHPAY_WEBHOOK_SECRET }}
+      MODE_REPLACE: ${{ inputs.confirm_replace }}
+      MODE_ADMIN: ${{ inputs.bootstrap_admin }}
+      MODE_UPDATE: ${{ inputs.incremental }}
+      MODE_CMS_SEED: ${{ inputs.cms_seed }}
+      MODE_CLEAN: ${{ inputs.clean_preserve }}
+    steps:
+      - name: Check out the selected branch
+        uses: actions/checkout@v4
+
+      - name: Set up PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, pdo_mysql, openssl, curl, fileinfo, tokenizer, xml
+          coverage: none
+
+      - name: Validate deployment variables and create application key
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=()
+          if [ "$MODE_REPLACE" = "YES" ]; then
+            echo '::error title=Destructive deployment disabled::confirm_replace replaces .env and runs migrate:fresh; production database reset is disabled. Use clean_preserve=YES only after verifying the FTP application root and hPanel document root.'
+            exit 1
+          fi
+          required="FTP_SERVER FTP_USERNAME FTP_PASSWORD FTP_PORT FTP_DIR SITE_URL"
+          if [ "$MODE_REPLACE" = "YES" ]; then required="$required DB_DATABASE DB_USERNAME DB_PASSWORD"; fi
+          if [ "$MODE_UPDATE" = "YES" ] || [ "$MODE_CLEAN" = "YES" ]; then required="$required CONFIRMED_DOCUMENT_ROOT"; fi
+          if { [ "$MODE_REPLACE" = "YES" ] && { [ "$MODE_UPDATE" = "YES" ] || [ "$MODE_CLEAN" = "YES" ]; }; } || \
+             { [ "$MODE_UPDATE" = "YES" ] && [ "$MODE_CLEAN" = "YES" ]; };
+          then
+            echo '::error title=Conflicting deployment modes::Choose only one of confirm_replace, incremental, or clean_preserve.'
+            exit 1
+          fi
+          if [ "$MODE_CMS_SEED" = "YES" ] && { [ "$MODE_UPDATE" != "YES" ] || [ "$MODE_CLEAN" = "YES" ] || [ "$MODE_REPLACE" = "YES" ] || [ "$MODE_ADMIN" = "YES" ]; }; then
+            echo '::error title=CMS release mode::cms_seed=YES requires incremental=YES and cannot be combined with reinstall, replacement or administrator bootstrap.'
+            exit 1
+          fi
+          echo 'INSTALLER_NAME=deploy-once.php' >> "$GITHUB_ENV"
+          if [ "$MODE_CLEAN" = "YES" ]; then
+            echo 'INSTALLER_TEMPLATE=.github/deploy/deploy-clean-preserve.php' >> "$GITHUB_ENV"
+            echo 'INSTALLER_MARKER=reinstalled' >> "$GITHUB_ENV"
+            echo 'INSTALLER_LAYOUT=canonical' >> "$GITHUB_ENV"
+            echo 'Clean reinstall: .env, storage/uploads, .well-known and local SQLite databases are preserved; only pending migrations run.'
+          elif [ "$MODE_UPDATE" = "YES" ]; then
+            echo 'INSTALLER_TEMPLATE=.github/deploy/deploy-update.php' >> "$GITHUB_ENV"
+            echo 'INSTALLER_MARKER=updated' >> "$GITHUB_ENV"
+            echo 'INSTALLER_LAYOUT=canonical' >> "$GITHUB_ENV"
+            if [ "$MODE_CMS_SEED" = "YES" ]; then
+              echo 'CMS seed mode: this overlays the selected full release; it runs only CMS migrations, then adds one bounded batch of generated posts and publishes them immediately without marking them human-reviewed. This is different from a normal incremental migration and increases public blog/sitemap content.'
+            else
+              echo 'Incremental update: .env, storage and database are kept; only pending migrations run.'
+            fi
+          else
+            echo 'INSTALLER_TEMPLATE=.github/deploy/deploy-once.php' >> "$GITHUB_ENV"
+            echo 'INSTALLER_MARKER=initialized' >> "$GITHUB_ENV"
+            echo 'INSTALLER_LAYOUT=compatibility' >> "$GITHUB_ENV"
+          fi
+          for name in $required; do
+            if [ -z "${!name:-}" ]; then missing+=("$name"); fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            printf 'Missing required deployment settings: %s\n' "${missing[*]}" >&2
+            echo "::error title=Deployment preflight::Missing required settings: ${missing[*]}"
+            exit 1
+          fi
+          if [ "$MODE_UPDATE" = "YES" ] || [ "$MODE_CLEAN" = "YES" ]; then
+            confirmed_docroot="${CONFIRMED_DOCUMENT_ROOT%/}"
+            case "$confirmed_docroot" in
+              /*/public) confirmed_webroot=public ;;
+              /*/public_html) confirmed_webroot=public_html ;;
+              *) echo '::error title=Document root confirmation::For preserve modes, first verify hPanel is set to the exact Laravel application-root/public or application-root/public_html directory; this workflow cannot change hPanel.'; exit 1 ;;
+            esac
+            if [[ "$confirmed_docroot" == *'/../'* || "$confirmed_docroot" == *'/./'* ]]; then
+              echo '::error title=Document root confirmation::The hPanel document-root path must be normalized and must not contain dot segments.'
+              exit 1
+            fi
+            echo "Confirmed hPanel document root: $confirmed_docroot"
+            echo "CONFIRMED_WEBROOT=$confirmed_webroot" >> "$GITHUB_ENV"
+          fi
+          if [ "$MODE_ADMIN" = "YES" ]; then
+            if ! php -r 'exit(filter_var($argv[1], FILTER_VALIDATE_EMAIL) ? 0 : 1);' "$ADMIN_EMAIL"; then
+              echo "::error title=Invalid administrator e-mail::Provide a valid e-mail through secret BOOTSTRAP_ADMIN_EMAIL or the admin_email input."
+              exit 1
+            fi
+            if [ "${#ADMIN_PASSWORD}" -lt 12 ]; then
+              echo "::error title=Administrator password too short::The platform requires at least 12 characters (got ${#ADMIN_PASSWORD}). Supply it through secret BOOTSTRAP_ADMIN_PASSWORD or the admin_password input."
+              exit 1
+            fi
+            echo "Administrator bootstrap requested for $ADMIN_EMAIL"
+          fi
+          case "$SITE_URL" in
+            https://*) ;;
+            http://*) SITE_URL="https://${SITE_URL#http://}" ;;
+            *) SITE_URL="https://${SITE_URL#//}" ;;
+          esac
+          if [ -z "$SITE_URL" ] || [ "$SITE_URL" = 'https://' ]; then echo 'SITE_URL must contain a hostname.' >&2; exit 1; fi
+          echo "SITE_URL=$SITE_URL" >> "$GITHUB_ENV"
+          if ! [[ "$FTP_PORT" =~ ^[0-9]+$ ]] || [ "$FTP_PORT" -lt 1 ] || [ "$FTP_PORT" -gt 65535 ]; then echo 'FTP_PORT must be a valid TCP port.' >&2; exit 1; fi
+          FTP_SERVER="${FTP_SERVER#ftp://}"
+          FTP_SERVER="${FTP_SERVER#ftps://}"
+          FTP_SERVER="${FTP_SERVER%%/*}"
+          if [ -z "$FTP_SERVER" ]; then echo 'FTP_SERVER must be a hostname.' >&2; exit 1; fi
+          echo "FTP_SERVER=$FTP_SERVER" >> "$GITHUB_ENV"
+          echo "Deploy target: ftps://$FTP_SERVER:$FTP_PORT/$FTP_DIR (site $SITE_URL)"
+          if [ "$MODE_UPDATE" != "YES" ] && [ "$MODE_CLEAN" != "YES" ] && [ -z "$APP_KEY_CONFIGURED" ]; then
+            APP_KEY_CONFIGURED="base64:$(php -r 'echo base64_encode(random_bytes(32));')"
+            echo 'No APP_KEY variable was supplied; generated a key for this fresh installation.'
+            echo 'Set the generated APP_KEY as a persistent Actions variable before a later replacement deploy.'
+          fi
+          if [ -n "$APP_KEY_CONFIGURED" ]; then echo "APP_KEY=$APP_KEY_CONFIGURED" >> "$GITHUB_ENV"; fi
+          echo "FTP_HOST=$FTP_SERVER" >> "$GITHUB_ENV"
+          echo "SITE_ORIGIN=$SITE_URL" >> "$GITHUB_ENV"
+          echo "FTP_UPLOAD_DIR=$FTP_DIR" >> "$GITHUB_ENV"
+          echo "DEPLOY_DIR=$RUNNER_TEMP/netbill-deploy" >> "$GITHUB_ENV"
+          echo "DEPLOY_TOKEN=$(php -r 'echo rtrim(strtr(base64_encode(random_bytes(48)), "+/", "-_") , "=");')" >> "$GITHUB_ENV"
+          echo "ZIP_NAME=payload-$(php -r 'echo bin2hex(random_bytes(12));').zip" >> "$GITHUB_ENV"
+          echo "UPLOAD_DIR=$RUNNER_TEMP/netbill-upload" >> "$GITHUB_ENV"
+          echo "ADMIN_UPLOAD_DIR=$RUNNER_TEMP/netbill-admin" >> "$GITHUB_ENV"
+          echo "CHUNK_BYTES=${CHUNK_BYTES:-524288}" >> "$GITHUB_ENV"
+
+      - name: Verify the FTP host presents a matching TLS certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The upload step uses strict FTPS, so the certificate presented by the FTP server must
+          # include the configured hostname. Checking it here turns a cryptic
+          # ERR_TLS_CERT_ALTNAME_INVALID from deep inside the FTP client into an actionable message.
+          report="$RUNNER_TEMP/ftps-handshake.txt"
+          set +e
+          timeout 30 openssl s_client -connect "$FTP_HOST:$FTP_PORT" -starttls ftp \
+            -verify_return_error -verify_hostname "$FTP_HOST" </dev/null >"$report" 2>&1
+          handshake=$?
+          set -e
+          subject=$(grep -m1 '^subject=' "$report" || true)
+          presented=""; [ -n "$subject" ] && presented=" ($subject)"
+          if ! grep -q '^CONNECTED' "$report" || [ "$handshake" -eq 124 ]; then
+            echo "::error title=FTP host unreachable::Could not complete an FTPS handshake with $FTP_HOST:$FTP_PORT. Check HOSTINGER_FTP_SERVER/HOSTINGER_FTP_PORT in hPanel (FTP accounts) and any host firewall."
+            tail -n 20 "$report" || true
+            exit 1
+          fi
+          if [ "$handshake" -ne 0 ] || grep -qiE 'hostname mismatch|verify error' "$report"; then
+            echo "::error title=FTPS certificate does not match HOSTINGER_FTP_SERVER::The server at $FTP_HOST:$FTP_PORT presented a certificate for a different name$presented. Hostinger's FTP service runs on its own *.hstgr.io hostname, so set the HOSTINGER_FTP_SERVER Actions variable to the FTP host shown in hPanel (Websites > FTP accounts, e.g. srv1234.hstgr.io) instead of the website domain, then run this workflow again."
+            grep -E '^(depth|verify|subject|issuer)' "$report" || true
+            exit 1
+          fi
+          echo "FTPS certificate verified for $FTP_HOST ($subject)"
+
+      - name: Verify FTP credentials and the target directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import ftplib, os, ssl, sys
+          host, port = os.environ['FTP_HOST'], int(os.environ['FTP_PORT'])
+          user, password, target = os.environ['FTP_USERNAME'], os.environ['FTP_PASSWORD'], os.environ['FTP_UPLOAD_DIR']
+          web_root_markers = {'index.php', 'index.html', 'default.php', 'default.html', '.htaccess', 'wp-config.php'}
+          def set_upload_dir(value):
+              with open(os.environ['GITHUB_ENV'], 'a') as handle:
+                  handle.write(f"FTP_UPLOAD_DIR={value}\n")
+          def fail(title, message):
+              print(f"::error title={title}::{message}")
+              sys.exit(1)
+          def notice(message):
+              print(f"::notice title=FTP preflight::{message}")
+          ftp = ftplib.FTP_TLS(context=ssl.create_default_context(), timeout=30)
+          stage = "connect"
+          try:
+              ftp.connect(host, port)
+              notice(f"Connected to {host}:{port}. Banner: {ftp.getwelcome().strip()[:200]}")
+              stage = "TLS (AUTH TLS)"
+              ftp.auth()
+              notice("Control channel encrypted with TLS.")
+              stage = "login"
+              ftp.login(user, password)
+              notice(f"Login accepted for '{user}'.")
+              stage = "PROT P (encrypted data channel)"
+              ftp.prot_p()
+              stage = "PWD"
+              home = ftp.pwd()
+              stage = f"listing {home}"
+              entries = sorted(os.path.basename(entry) for entry in ftp.nlst(home))
+              notice(f"Account home directory: {home}. Entries: {', '.join(entries)[:1500]}")
+              # If FTP itself starts inside public_html, that directory is already the domain web root.
+              # Do not append the generic default (or an absolute-account path) and accidentally create
+              # a nested public_html/public_html tree. This also avoids relying on NLST behavior for a
+              # nonexistent nested path, which some shared-host FTP servers report as an empty listing.
+              if os.environ.get('MODE_CLEAN') != 'YES' and os.environ.get('MODE_UPDATE') != 'YES' and os.path.basename(home.rstrip('/')).lower() == 'public_html' and os.path.normpath(target) != '.':
+                  print(f"::warning title=FTP directory adjusted::FTP home {home} is already a public_html document root; using ./ instead of {target}")
+                  target = './'
+                  set_upload_dir(target)
+              resolved = os.path.normpath(os.path.join(home, target))
+              stage = f"listing {resolved}"
+              try:
+                  target_entries = ftp.nlst(resolved)
+              except (ftplib.error_perm, ftplib.error_temp) as error:
+                  if not str(error).strip()[:3] in {'450', '550'}:
+                      raise
+                  if os.environ.get('MODE_CLEAN') == 'YES' or os.environ.get('MODE_UPDATE') == 'YES':
+                      fail("Verified application root not found", f"FTP_DIR={target} does not resolve to an existing directory from FTP home {home}. Nothing was uploaded or deleted; preserve modes never guess or redirect the application-root target.")
+                  markers = sorted(web_root_markers & {entry.lower() for entry in entries})
+                  # Hostinger chroots each website's FTP account to its public_html, so the account
+                  # root already IS the web root (even when it is empty) and the configured
+                  # ./public_html/ would create a nested, unserved folder. Upload into ./ instead.
+                  named_public_html = os.path.basename(home.rstrip('/')).lower() == 'public_html'
+                  if not markers and not named_public_html:
+                      raise
+                  reason = f"it is named {os.path.basename(home.rstrip('/'))}" if named_public_html else f"it contains {', '.join(markers)}"
+                  print(f"::warning title=FTP directory adjusted::HOSTINGER_FTP_DIR={target} resolves to {resolved}, which does not exist; the account home {home} already is the site's web root ({reason}), so the deployment targets ./")
+                  set_upload_dir('./')
+                  resolved, target_entries = home, ftp.nlst(home)
+                  notice(f"Target directory adjusted: ./ -> {resolved} ({len(target_entries)} entries are present).")
+              else:
+                  notice(f"Target directory OK: {target} -> {resolved} ({len(target_entries)} entries are present).")
+              target_names = {os.path.basename(entry.rstrip('/')) for entry in target_entries}
+              if os.environ.get('MODE_CLEAN') == 'YES' or os.environ.get('MODE_UPDATE') == 'YES':
+                  if '.env' not in target_names:
+                      fail("Preserved environment file missing", f"The selected target {resolved} has no visible .env file. Nothing was uploaded or deleted. Confirm FTP_DIR points to the existing Laravel application root; the deployment never replaces or recreates .env in preserve mode.")
+                  notice(f"Confirmed .env exists in {resolved}; its contents were not read or logged.")
+              if os.environ.get('MODE_CLEAN') == 'YES':
+                  account_markers = {'.bashrc', '.cagefs', '.trash', '.ftpquota', 'domains'}
+                  if account_markers & target_names:
+                      fail("Refusing account-home target", f"The selected target {resolved} contains account-home markers ({', '.join(sorted(account_markers & target_names))}). Nothing was uploaded or deleted; set ftp_dir to the domain's Laravel application root.")
+                  app_markers = {'artisan', 'bootstrap', 'vendor', 'public'}
+                  if not app_markers & target_names:
+                      fail("Refusing unrecognized target", f"The selected target {resolved} has .env but no Laravel application-root marker (artisan, bootstrap, vendor, or public/). Nothing was uploaded or deleted; verify FTP_DIR before retrying.")
+              if os.environ.get('MODE_CLEAN') == 'YES' or os.environ.get('MODE_UPDATE') == 'YES':
+                  try:
+                      layout = {name: facts for name, facts in ftp.mlsd(resolved) if name not in {'.', '..'}}
+                  except ftplib.all_errors as error:
+                      fail("Cannot verify application layout", f"The FTP server did not provide a usable MLSD listing for {resolved} ({str(error).strip()[:160]}). Nothing was uploaded or deleted; this deployment requires verified directory types.")
+                  for required_dir in ('public', 'database'):
+                      facts = layout.get(required_dir)
+                      kind = str(facts.get('type', '')).lower() if facts else ''
+                      if 'slink' in kind or 'symlink' in kind or kind == 'link':
+                          fail("Refusing symbolic-link application path", f"{resolved}/{required_dir} is an FTP symlink. Nothing was uploaded or deleted; use a verified real Laravel application root.")
+                      if kind != 'dir':
+                          fail("Application directory missing", f"{resolved}/{required_dir} is not a confirmed directory (MLSD type: {kind or 'missing'}). Nothing was uploaded or deleted.")
+                      try:
+                          ftp.cwd(os.path.join(resolved, required_dir))
+                      except ftplib.all_errors as error:
+                          fail("Application directory inaccessible", f"Cannot enter {resolved}/{required_dir}: {str(error).strip()[:120]}. Nothing was uploaded or deleted.")
+                      finally:
+                          ftp.cwd(resolved)
+                  nested_type = str(layout.get('public_html', {}).get('type', '')).lower()
+                  if 'public_html' in target_names and not nested_type:
+                      fail("Ambiguous public_html path", f"FTP listed {resolved}/public_html but MLSD could not classify it. Nothing was uploaded or deleted.")
+                  if 'slink' in nested_type or 'symlink' in nested_type or nested_type == 'link':
+                      fail("Refusing symbolic-link application path", f"{resolved}/public_html is an FTP symlink. Nothing was uploaded or deleted; the selected public_html web root must be a real directory.")
+                  has_nested_public_html = False
+                  if nested_type:
+                      if nested_type != 'dir':
+                          fail("Ambiguous public_html path", f"{resolved}/public_html exists but is not a confirmed directory (MLSD type: {nested_type}). Nothing was uploaded or deleted.")
+                      try:
+                          ftp.cwd(os.path.join(resolved, 'public_html'))
+                          has_nested_public_html = True
+                      except ftplib.all_errors as error:
+                          fail("Compatibility path inaccessible", f"Cannot inspect {resolved}/public_html: {str(error).strip()[:120]}. Nothing was uploaded or deleted.")
+                      finally:
+                          ftp.cwd(resolved)
+                  with open(os.environ['GITHUB_ENV'], 'a') as handle:
+                      handle.write(f"INSTALLER_NESTED_PUBLIC_HTML={'YES' if has_nested_public_html else 'NO'}\n")
+                  if has_nested_public_html:
+                      notice(f"Verified real nested public_html directory at {resolved}; the installer copy may be staged there.")
+                  if os.environ.get('CONFIRMED_WEBROOT') == 'public_html' and not has_nested_public_html:
+                      fail("Confirmed public_html root missing", f"hPanel is confirmed at {resolved}/public_html, but that real directory is not present inside the selected Laravel application root. Nothing was uploaded or deleted; set FTP_DIR to the parent Laravel application root or correct the hPanel path.")
+              stage = "QUIT"
+              ftp.quit()
+          except ftplib.error_perm as error:
+              text = str(error).strip()
+              if stage == "login" or text.startswith("530"):
+                  fail("FTP login rejected", f"Hostinger refused the FTP login for '{user}' at stage '{stage}' ({text}). In hPanel > Websites > FTP accounts confirm the exact username (it looks like u123456789, without a domain suffix) and reset its password, then update HOSTINGER_FTP_USERNAME and HOSTINGER_FTP_PASSWORD in Settings > Secrets and variables > Actions. Paste the password without surrounding quotes or whitespace. If the server reports too many failed attempts, wait 15-30 minutes and retry.")
+              fail("FTP command rejected", f"Stage '{stage}' failed: {text}. Set HOSTINGER_FTP_DIR or ftp_dir to the verified Laravel application root (the directory containing .env), relative to the FTP starting directory.")
+          except ftplib.error_temp as error:
+              fail("FTP command rejected", f"Stage '{stage}' failed: {str(error).strip()}. Set HOSTINGER_FTP_DIR or ftp_dir to the exact verified Laravel application root (the directory containing .env), relative to the FTP starting directory.")
+          except Exception as error:
+              fail("FTP connection failed", f"Stage '{stage}': {type(error).__name__}: {str(error).strip()[:400]}")
+          PY
+
+      - name: Install production dependencies
+        if: ${{ inputs.confirm_replace == 'YES' || inputs.incremental == 'YES' || inputs.clean_preserve == 'YES' }}
+        run: composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Assemble Laravel release and public web-root payloads
+        if: ${{ inputs.confirm_replace == 'YES' || inputs.incremental == 'YES' || inputs.clean_preserve == 'YES' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$MODE_CMS_SEED" = "YES" ]; then
+            cms_files=(
+              database/migrations/2026_12_10_000001_public_site_and_email_unsubscribe.php
+              database/migrations/2026_12_10_000003_expand_public_cms_content.php
+              database/migrations/2026_12_10_000004_add_seeded_pages_to_navigation.php
+              database/migrations/2026_12_10_000005_expand_public_blog_batches.php
+              database/migrations/2026_12_10_000006_optimize_public_cms_admin_lists.php
+              database/seeders/PublicContentSeeder.php
+              app/Console/Commands/SeedPublicBlogBatchCommand.php
+              app/Support/BlogContentSimilarity.php
+              app/Support/BlogDraftBatchException.php
+              app/Support/HtmlSanitizer.php
+              app/Support/PublicPageCatalog.php
+              app/Support/RecordCatalog.php
+              app/Http/Controllers/Api/RecordController.php
+              app/Http/Controllers/OgImageController.php
+              app/Http/Controllers/PublicInfoController.php
+              routes/api.php
+              routes/web.php
+            )
+            for path in "${cms_files[@]}"; do
+              [ -f "$path" ] || { echo "Missing CMS deployment file: $path"; exit 1; }
+              php -l "$path" >/dev/null
+            done
+          fi
+          mkdir -p "$DEPLOY_DIR" "$UPLOAD_DIR"
+          if [ "$INSTALLER_LAYOUT" = "canonical" ]; then
+            # Keep Laravel's private project root plus both supported public/ and public_html/ web roots intact.
+            # hPanel must already serve one of those two directories; the workflow cannot change it.
+            rsync -a ./ "$DEPLOY_DIR/" \
+              --exclude='/.git/' --exclude='/.github/' \
+              --exclude='/tests/' --exclude='/docs/' --exclude='/scripts/' --exclude='/node_modules/' \
+              --exclude='/uploads/***' --exclude='/public/uploads/***' --exclude='/public_html/uploads/***' \
+              --exclude='/.well-known/***' --exclude='/public/.well-known/***' --exclude='/public_html/.well-known/***' \
+              --exclude='/database/*.sqlite*' --exclude='/database/*.sqlite3*' --exclude='/database/*.db*' \
+              --exclude='/.env' --exclude='/.env.*' --exclude='*.log' \
+              --exclude='*.md' --exclude='/netlify.toml' --exclude='/phpunit.xml'
+          else
+            # This compatibility branch is retained for legacy workflow history, but confirm_replace
+            # is rejected above to prevent replacing .env or resetting the production database.
+            rsync -a ./ "$DEPLOY_DIR/" \
+              --exclude='/.git/' --exclude='/.github/' --exclude='/public_html/' \
+              --exclude='/tests/' --exclude='/docs/' --exclude='/scripts/' --exclude='/node_modules/' \
+              --exclude='/public/' --exclude='/database/*.sqlite*' --exclude='/database/*.sqlite3*' --exclude='/database/*.db*' \
+              --exclude='/.env' --exclude='/.env.*' --exclude='*.log' \
+              --exclude='*.md' --exclude='/netlify.toml' --exclude='/phpunit.xml'
+            rsync -a public_html/ "$DEPLOY_DIR/"
+          fi
+          # Directories that only hold dotfiles in git must exist on the host: Laravel writes sessions,
+          # cache, compiled views and logs into them with plain file_put_contents (no mkdir).
+          for dir in storage/app/public storage/app/private storage/framework/cache/data \
+                     storage/framework/sessions storage/framework/views storage/logs bootstrap/cache; do
+            mkdir -p "$DEPLOY_DIR/$dir"
+            touch "$DEPLOY_DIR/$dir/.gitkeep"
+          done
+          if [ "$INSTALLER_LAYOUT" = "compatibility" ]; then
+            python3 - <<'PY'
+          import os
+          from pathlib import Path
+          def dotenv(value):
+              value=str(value)
+              return '"'+value.replace('\\','\\\\').replace('"','\\"').replace('$','\\$').replace('\n','\\n')+'"'
+          values={
+              'APP_NAME':'RemitOva Kenya','APP_ENV':'production','APP_KEY':os.environ['APP_KEY'],
+              'APP_DEBUG':'false','APP_URL':os.environ['SITE_ORIGIN'].rstrip('/'),
+              'SITE_URL':os.environ['SITE_ORIGIN'].rstrip('/'),'APP_TIMEZONE':'UTC',
+              'LOG_CHANNEL':'stack','LOG_LEVEL':'warning',
+              'DB_CONNECTION':'mysql','DB_HOST':os.environ['DB_HOST'],'DB_PORT':os.environ['DB_PORT'],
+              'DB_DATABASE':os.environ['DB_DATABASE'],'DB_USERNAME':os.environ['DB_USERNAME'],
+              'DB_PASSWORD':os.environ['DB_PASSWORD'],'DB_CHARSET':'utf8mb4','DB_TIMEZONE':'+00:00',
+              'SESSION_DRIVER':'file','CACHE_STORE':'file','QUEUE_CONNECTION':'sync',
+              'MAIL_MAILER':os.environ.get('MAIL_MAILER') or 'log','SANCTUM_TOKEN_EXPIRATION':'10080',
+              'PASSWORD_BREACH_CHECK_ENABLED':'false',
+              'CRON_TOKEN':os.environ.get('DEPLOY_TOKEN',''),
+              'BOOTSTRAP_ADMIN_EMAIL':os.environ.get('BOOTSTRAP_ADMIN_EMAIL',''),
+              'BOOTSTRAP_ADMIN_PASSWORD':os.environ.get('BOOTSTRAP_ADMIN_PASSWORD',''),
+              # Live SnapCashPay API (the UAT host is only the fallback for a test install).
+              'SNAPCASHPAY_BASE_URL':os.environ.get('SNAPCASHPAY_BASE_URL') or 'https://snapcashpay.com/api/v1',
+          }
+          for key in ['ACCESS_CONTROL_TOKEN','MAIL_HOST','MAIL_PORT','MAIL_USERNAME','MAIL_PASSWORD','MAIL_SCHEME',
+                      'MAIL_FROM_ADDRESS','MAIL_FROM_NAME','MAIL_EHLO_DOMAIN','SNAPCASHPAY_API_KEY','SNAPCASHPAY_WEBHOOK_SECRET']:
+              if os.environ.get(key,'').strip(): values[key]=os.environ[key]
+          Path(os.environ['DEPLOY_DIR'],'.env').write_text('\n'.join(f'{k}={dotenv(v)}' for k,v in values.items())+'\n')
+          PY
+            chmod 600 "$DEPLOY_DIR/.env"
+          fi
+          # Uploading the tree file-by-file over FTPS opens one encrypted data connection per file
+          # (thousands per deploy), which Hostinger's FTP server intermittently drops. Ship a single
+          # archive plus a protected installer instead; it runs as the same user as PHP and removes itself.
+          if [ "$MODE_UPDATE" = "YES" ] || [ "$MODE_CLEAN" = "YES" ]; then
+            # Preserve modes must never package an environment file; the existing host .env stays byte-for-byte intact.
+            rm -f "$DEPLOY_DIR/.env"
+          fi
+          python3 - <<'PY'
+          import os, zipfile
+          source = os.environ['DEPLOY_DIR']
+          archive = os.path.join(os.environ['UPLOAD_DIR'], os.environ['ZIP_NAME'])
+          with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as bundle:
+              for base, dirs, files in os.walk(source):
+                  dirs.sort()
+                  files.sort()
+                  for name in files:
+                      path = os.path.join(base, name)
+                      bundle.write(path, os.path.relpath(path, source))
+                  for name in dirs:
+                      path = os.path.join(base, name)
+                      info = zipfile.ZipInfo(os.path.relpath(path, source) + '/')
+                      info.external_attr = (0o755 << 16) | 0x10
+                      bundle.writestr(info, b'')
+          PY
+          # Hostinger resets large FTPS data transfers but tolerates small ones: split the archive
+          # into 512 KiB chunks that the installer reassembles and SHA-256-verifies.
+          archive_meta=$(python3 - <<'PY'
+          import hashlib, os
+          upload, name, chunk_bytes = os.environ['UPLOAD_DIR'], os.environ['ZIP_NAME'], int(os.environ['CHUNK_BYTES'])
+          archive = os.path.join(upload, name)
+          digest, size = hashlib.sha256(open(archive, 'rb').read()).hexdigest(), os.path.getsize(archive)
+          count = 0
+          with open(archive, 'rb') as source:
+              while True:
+                  data = source.read(chunk_bytes)
+                  if not data:
+                      break
+                  with open(f"{archive}.{count:05d}.part", 'wb') as out:
+                      out.write(data)
+                  count += 1
+          os.remove(archive)
+          print(f"ARCHIVE_SHA256={digest}\nARCHIVE_SIZE={size}\nCHUNK_COUNT={count}")
+          PY
+          )
+          echo "$archive_meta" >> "$GITHUB_ENV"
+          while IFS= read -r line; do export "$line"; done <<< "$archive_meta"
+          echo "archive $ZIP_NAME: $(printf '%s' "$archive_meta" | tr '\n' ' ')"
+          token_hash=$(printf '%s' "$DEPLOY_TOKEN" | sha256sum | cut -d' ' -f1)
+          # Incremental updates may apply explicitly configured settings; clean-preserve must leave .env unchanged.
+          # Line 1 is the payload (never echoed: it holds secrets), line 2 the key names for the log.
+          env_patch_lines=$(python3 - <<'PY'
+          import base64, json, os
+          keys=['ACCESS_CONTROL_TOKEN','MAIL_MAILER','MAIL_HOST','MAIL_PORT','MAIL_USERNAME','MAIL_PASSWORD','MAIL_SCHEME',
+                'MAIL_FROM_ADDRESS','MAIL_FROM_NAME','MAIL_EHLO_DOMAIN','SNAPCASHPAY_BASE_URL','SNAPCASHPAY_API_KEY','SNAPCASHPAY_WEBHOOK_SECRET']
+          patch={k: os.environ[k] for k in keys if os.environ.get(k,'').strip()} if os.environ.get('MODE_UPDATE') == 'YES' else {}
+          print(base64.b64encode(json.dumps(patch).encode()).decode())
+          print(','.join(sorted(patch)) or '(none)')
+          PY
+          )
+          env_patch_b64=$(printf '%s\n' "$env_patch_lines" | sed -n 1p)
+          echo "settings patch for the live .env: $(printf '%s\n' "$env_patch_lines" | sed -n 2p)"
+          sed -e "s/__TOKEN_HASH__/$token_hash/" -e "s/__ZIP_NAME__/$ZIP_NAME/" \
+              -e "s|__ENV_PATCH_B64__|$env_patch_b64|" \
+              -e "s/__CHUNK_COUNT__/$CHUNK_COUNT/" -e "s/__ARCHIVE_SIZE__/$ARCHIVE_SIZE/" -e "s/__ARCHIVE_SHA256__/$ARCHIVE_SHA256/" \
+              -e "s/__RELEASE__/$GITHUB_SHA/" \
+              "$INSTALLER_TEMPLATE" > "$UPLOAD_DIR/$INSTALLER_NAME"
+          if [ "$INSTALLER_LAYOUT" = "canonical" ]; then
+            mkdir -p "$UPLOAD_DIR/public"
+            cp "$DEPLOY_DIR/.htaccess" "$UPLOAD_DIR/.htaccess"
+            cp "$DEPLOY_DIR/public/.htaccess" "$UPLOAD_DIR/public/.htaccess"
+            cp "$UPLOAD_DIR/$INSTALLER_NAME" "$UPLOAD_DIR/public/$INSTALLER_NAME"
+            if [ "${INSTALLER_NESTED_PUBLIC_HTML:-NO}" = "YES" ]; then
+              mkdir -p "$UPLOAD_DIR/public_html"
+              cp public_html/.htaccess "$UPLOAD_DIR/public_html/.htaccess"
+              cp "$UPLOAD_DIR/$INSTALLER_NAME" "$UPLOAD_DIR/public_html/$INSTALLER_NAME"
+            fi
+          else
+            cp "$DEPLOY_DIR/.htaccess" "$UPLOAD_DIR/.htaccess"
+          fi
+          find "$UPLOAD_DIR" -maxdepth 2 -type f -printf '%P (%s bytes)\n' | head -20
+      - name: Verify the payload is a complete Laravel application
+        if: ${{ inputs.confirm_replace == 'YES' || inputs.incremental == 'YES' || inputs.clean_preserve == 'YES' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$DEPLOY_DIR"
+          missing=0
+          if [ "$INSTALLER_LAYOUT" = "canonical" ]; then
+            required=(.htaccess artisan composer.json public/index.php public/.htaccess public/detect.php
+              public_html/index.php public_html/.htaccess public_html/detect.php
+              vendor/autoload.php bootstrap/app.php bootstrap/cache/packages.php)
+          else
+            required=(index.php .htaccess detect.php artisan composer.json
+              vendor/autoload.php bootstrap/app.php bootstrap/cache/packages.php)
+          fi
+          required+=(storage/framework/sessions/.gitkeep storage/framework/cache/data/.gitkeep
+            storage/framework/views/.gitkeep storage/logs/.gitkeep
+            storage/app/public/.gitkeep storage/app/private/.gitkeep)
+          for path in "${required[@]}"; do
+            if [ ! -e "$path" ]; then echo "Missing from payload: $path"; missing=1; fi
+          done
+          if [ "$MODE_UPDATE" = "YES" ] || [ "$MODE_CLEAN" = "YES" ]; then
+            [ ! -e .env ] || { echo 'Preserve-mode payloads must not contain .env'; missing=1; }
+          else
+            [ -e .env ] || { echo 'Missing from payload: .env'; missing=1; }
+            grep -Eq '^APP_KEY="?base64:[A-Za-z0-9+/]{43}=?$' .env || { echo 'APP_KEY missing or malformed in generated .env'; missing=1; }
+            grep -q 'APP_ENV="production"' .env && ! grep -q 'APP_DEBUG="true"' .env || { echo 'Generated .env is not in locked-down production mode'; missing=1; }
+          fi
+          packages=$(python3 - <<'PY'
+          import json
+          installed=json.load(open('vendor/composer/installed.json'))
+          packages=installed['packages'] if isinstance(installed,dict) else installed
+          names={package['name'] for package in packages}
+          missing={'laravel/framework','laravel/sanctum'}-names
+          if missing: raise SystemExit('Composer packages missing from vendor/: '+', '.join(sorted(missing)))
+          print(len(packages))
+          PY
+          )
+          if [ "$INSTALLER_LAYOUT" = "canonical" ]; then
+            php_files=(public/index.php public/detect.php public_html/index.php public_html/detect.php bootstrap/app.php)
+          else
+            php_files=(index.php detect.php bootstrap/app.php)
+          fi
+          for f in "${php_files[@]}"; do php -l "$f" >/dev/null; done
+          php -l "$UPLOAD_DIR/$INSTALLER_NAME" >/dev/null || { echo 'Generated one-shot installer fails php -l'; missing=1; }
+          grep -q "const ARCHIVE_NAME = '$ZIP_NAME';" "$UPLOAD_DIR/$INSTALLER_NAME" || { echo 'Installer does not reference the archive name'; missing=1; }
+          grep -Eq "const TOKEN_HASH = '[0-9a-f]{64}';" "$UPLOAD_DIR/$INSTALLER_NAME" || { echo 'Installer token hash malformed'; missing=1; }
+          if [ "$INSTALLER_LAYOUT" = "canonical" ]; then
+            php -l "$UPLOAD_DIR/public/$INSTALLER_NAME" >/dev/null || { echo 'Public installer copy fails php -l'; missing=1; }
+            cmp -s .htaccess "$UPLOAD_DIR/.htaccess" || { echo 'Protective project-root .htaccess not staged'; missing=1; }
+            cmp -s public/.htaccess "$UPLOAD_DIR/public/.htaccess" || { echo 'Protective public/.htaccess not staged next to the installer'; missing=1; }
+            cmp -s "$UPLOAD_DIR/$INSTALLER_NAME" "$UPLOAD_DIR/public/$INSTALLER_NAME" || { echo 'Root and public installer copies differ'; missing=1; }
+            if [ -f "$UPLOAD_DIR/public_html/$INSTALLER_NAME" ]; then
+              php -l "$UPLOAD_DIR/public_html/$INSTALLER_NAME" >/dev/null || { echo 'Nested public_html web-root installer copy fails php -l'; missing=1; }
+              cmp -s "$UPLOAD_DIR/$INSTALLER_NAME" "$UPLOAD_DIR/public_html/$INSTALLER_NAME" || { echo 'Root and public_html installer copies differ'; missing=1; }
+            fi
+          else
+            cmp -s .htaccess "$UPLOAD_DIR/.htaccess" || { echo 'Protective .htaccess not staged next to the archive'; missing=1; }
+          fi
+          grep -q "const CHUNK_COUNT = $CHUNK_COUNT;" "$UPLOAD_DIR/$INSTALLER_NAME" && grep -q "const ARCHIVE_SIZE = $ARCHIVE_SIZE;" "$UPLOAD_DIR/$INSTALLER_NAME" && grep -q "const ARCHIVE_SHA256 = '$ARCHIVE_SHA256';" "$UPLOAD_DIR/$INSTALLER_NAME" || { echo 'Installer integrity metadata not substituted'; missing=1; }
+          archive="$UPLOAD_DIR/$ZIP_NAME"
+          archive_entries=$(python3 - "$UPLOAD_DIR" "$ZIP_NAME" <<'PY'
+          import glob, hashlib, io, os, sys, zipfile
+          upload, name = sys.argv[1], sys.argv[2]
+          chunks = sorted(glob.glob(os.path.join(upload, name + '.*.part')))
+          if len(chunks) != int(os.environ['CHUNK_COUNT']): raise SystemExit(f"expected {os.environ['CHUNK_COUNT']} chunks, found {len(chunks)}")
+          data = b''.join(open(chunk, 'rb').read() for chunk in chunks)
+          if len(data) != int(os.environ['ARCHIVE_SIZE']): raise SystemExit('reassembled archive size mismatch')
+          if hashlib.sha256(data).hexdigest() != os.environ['ARCHIVE_SHA256']: raise SystemExit('reassembled archive checksum mismatch')
+          with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+              names = set(bundle.namelist())
+              bad = bundle.testzip()
+          common = {'artisan', 'vendor/autoload.php', 'bootstrap/app.php', 'bootstrap/cache/packages.php',
+                    'storage/framework/sessions/.gitkeep', 'storage/framework/views/.gitkeep',
+                    'storage/framework/cache/data/.gitkeep', 'storage/logs/.gitkeep',
+                    'storage/app/public/.gitkeep', 'storage/app/private/.gitkeep'}
+          if os.environ.get('INSTALLER_LAYOUT') == 'canonical':
+              required = common | {'.htaccess', 'public/index.php', 'public/.htaccess', 'public/detect.php',
+                                  'public_html/index.php', 'public_html/.htaccess', 'public_html/detect.php'}
+          else:
+              required = common | {'index.php', '.htaccess', 'detect.php', '.env'}
+          if os.environ.get('MODE_UPDATE') == 'YES' or os.environ.get('MODE_CLEAN') == 'YES':
+              if '.env' in names: raise SystemExit('Preserve-mode archive must not contain .env')
+          else:
+              required.add('.env')
+          if os.environ.get('MODE_CMS_SEED') == 'YES':
+              required |= {
+                  'database/migrations/2026_12_10_000001_public_site_and_email_unsubscribe.php',
+                  'database/migrations/2026_12_10_000003_expand_public_cms_content.php',
+                  'database/migrations/2026_12_10_000004_add_seeded_pages_to_navigation.php',
+                  'database/migrations/2026_12_10_000005_expand_public_blog_batches.php',
+                  'database/migrations/2026_12_10_000006_optimize_public_cms_admin_lists.php',
+                  'database/seeders/PublicContentSeeder.php',
+                  'app/Console/Commands/SeedPublicBlogBatchCommand.php',
+                  'app/Support/BlogContentSimilarity.php',
+                  'app/Support/BlogDraftBatchException.php',
+                  'app/Support/HtmlSanitizer.php',
+                  'app/Support/PublicPageCatalog.php',
+                  'app/Support/RecordCatalog.php',
+                  'app/Http/Controllers/Api/RecordController.php',
+                  'app/Http/Controllers/OgImageController.php',
+                  'app/Http/Controllers/PublicInfoController.php',
+                  'routes/api.php',
+                  'routes/web.php',
+              }
+          missing = sorted(required - names)
+          if missing: raise SystemExit('Archive is missing: ' + ', '.join(missing))
+          if any(n.startswith('/') or '\\' in n or '..' in n.split('/') for n in names):
+              raise SystemExit('Archive contains unsafe paths')
+          if bad: raise SystemExit('Archive is corrupt at ' + bad)
+          print(len(names))
+          PY
+          ) || { echo "Archive verification failed: $archive_entries"; missing=1; }
+          echo "Payload: $(find . -type f | wc -l) files, $(du -sh . | cut -f1), $packages Composer packages. Archive $ZIP_NAME: $((ARCHIVE_SIZE / 1024 / 1024)) MiB in $CHUNK_COUNT chunks, ${archive_entries:-?} entries. Installer and protective .htaccess staged; $(find "$UPLOAD_DIR" -type f | wc -l) files to upload."
+          [ "$missing" -eq 0 ] || { echo '::error title=Incomplete payload::The deployment is not a complete Laravel application; refusing to replace the live site.'; exit 1; }
+
+      - name: Upload the archive chunks and installer over strict FTPS
+        if: ${{ inputs.confirm_replace == 'YES' || inputs.incremental == 'YES' || inputs.clean_preserve == 'YES' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/deploy/upload.py
+
+      - name: Update the live site or perform the explicitly requested CMS migration and seed
+        if: ${{ inputs.confirm_replace == 'YES' || inputs.incremental == 'YES' || inputs.clean_preserve == 'YES' || inputs.cms_seed == 'YES' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/deploy-once-response.txt"
+          request_timeout=300
+          installer_url="$SITE_ORIGIN/$INSTALLER_NAME"
+          if [ "$MODE_CMS_SEED" = "YES" ]; then
+            request_timeout=900
+            installer_url="${installer_url}?cms_seed=1&expected_database=u546037169_bill"
+          fi
+          set +e
+          code=$(curl --silent --show-error --max-time "$request_timeout" \
+            -X POST -H "Authorization: Bearer $DEPLOY_TOKEN" \
+            -o "$body" -w '%{http_code}' \
+            "$installer_url")
+          curl_status=$?
+          set -e
+          if [ "$curl_status" -eq 0 ] && [ "$code" = "200" ] && grep -q "$INSTALLER_MARKER" "$body"; then
+            if [ "$MODE_CMS_SEED" = "YES" ] && ! grep -q '"cms_seeded":true' "$body"; then
+              echo '::error title=CMS seeding not confirmed::The installer response did not confirm the CMS seed; inspect the response before retrying.'
+              cat "$body"
+              exit 1
+            fi
+            echo "Installer reported $INSTALLER_MARKER ($INSTALLER_NAME)."
+            cat "$body"
+            exit 0
+          fi
+          if [ "$curl_status" -eq 0 ]; then
+            # The host answered with a definitive failure (database target mismatch, migration, or seeder error).
+            detail=$(tr -d '\r\n' < "$body" 2>/dev/null | cut -c1-900)
+            echo "::error title=Installer failure::$INSTALLER_NAME returned HTTP $code: ${detail:-no response body}"
+            exit 1
+          fi
+          echo "Installer response lost (curl exit $curl_status); the host may still be processing the request."
+          if [ "$MODE_CMS_SEED" = "YES" ]; then
+            echo '::error title=CMS result uncertain::Do not retry until phpMyAdmin confirms site_pages and blog row counts; the protected installer may still be running.'
+            exit 1
+          fi
+          # A shared host can sever a normal update response while PHP finishes. Trust health only for non-CMS deploys.
+          for attempt in 1 2 3 4 5 6 7 8 9; do
+            sleep 10
+            health=$(curl --silent --max-time 20 "$SITE_ORIGIN/api/health" || true)
+            echo "health[$attempt]: $health"
+            if printf '%s' "$health" | grep -q '"status":"ok"'; then
+              echo '::warning title=Update response lost::The connection dropped, but the live health endpoint reports a reachable database.'
+              exit 0
+            fi
+          done
+          echo '::error title=Deployment status uncertain::Check storage/logs/laravel.log on the host.'
+          exit 1
+
+      - name: Prepare the one-shot administrator bootstrap
+        if: ${{ inputs.bootstrap_admin == 'YES' }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          stage=bootstrap
+          trap 'echo "::error title=Administrator bootstrap preparation failed::at stage: $stage"' ERR
+          fail() { echo "::error title=Administrator bootstrap preparation failed::$1 (stage: $stage)"; exit 1; }
+          notice() { echo "::notice title=Administrator bootstrap::$1"; }
+          notice "PHP: $(php -r 'echo PHP_VERSION;')"
+          # Hash the password on the runner so the plaintext never reaches the server or the
+          # generated script. The application verifies with argon2i (config/hashing.php: memory 65536 KiB,
+          # 1 thread, 4 passes), so the bootstrap must produce an argon2i hash - a bcrypt hash used to make
+          # Hash::check() throw ("This password does not use the Argon2i algorithm") and the sign-in page 500.
+          stage=argon2i
+          password_hash=$(printf '%s' "$ADMIN_PASSWORD" | php -r 'echo password_hash(stream_get_contents(STDIN), PASSWORD_ARGON2I, ["memory_cost" => 65536, "time_cost" => 4, "threads" => 1]);')
+          stage=token
+          token_hash=$(printf '%s' "$DEPLOY_TOKEN" | sha256sum | cut -d' ' -f1)
+          mkdir -p "$ADMIN_UPLOAD_DIR"
+          export TOKEN_HASH="$token_hash" PASSWORD_HASH="$password_hash"
+          stage=generate
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          def single_quoted(value):
+              return value.replace(chr(92), chr(92) * 2).replace("'", chr(92) + "'")
+          template = Path('.github/deploy/admin-once.php').read_text()
+          script = (template.replace('__TOKEN_HASH__', os.environ['TOKEN_HASH'])
+                            .replace('__ADMIN_EMAIL__', single_quoted(os.environ['ADMIN_EMAIL']))
+                            .replace('__PASSWORD_HASH__', os.environ['PASSWORD_HASH']))
+          assert '__' not in script.replace('__DIR__', '').replace('__FILE__', ''), 'unsubstituted placeholder'
+          Path(os.environ['ADMIN_UPLOAD_DIR'], 'deploy-once.php').write_text(script)
+          PY
+          stage=lint
+          php -l "$ADMIN_UPLOAD_DIR/deploy-once.php"
+          stage=check-email
+          grep -q "const ADMIN_EMAIL = '" "$ADMIN_UPLOAD_DIR/deploy-once.php"
+          notice "argon2i hash length: ${#password_hash}, prefix: ${password_hash:0:10}"
+          stage=check-hash
+          grep -Eq '^const PASSWORD_HASH = .\$argon2i\$v=19\$m=65536,t=4,p=1\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]{43}.;$' "$ADMIN_UPLOAD_DIR/deploy-once.php" || fail 'password hash malformed in generated script (expected argon2i)'
+          stage=check-plaintext
+          if grep -qF -- "$ADMIN_PASSWORD" "$ADMIN_UPLOAD_DIR/deploy-once.php"; then fail 'plaintext password leaked into the generated script'; fi
+          stage=verify-hash
+          printf '%s' "$ADMIN_PASSWORD" | php -r 'exit(password_verify(stream_get_contents(STDIN), $argv[1]) ? 0 : 1);' "$password_hash" || fail 'argon2i hash does not verify against the supplied password'
+          stage=done
+          echo "Administrator bootstrap staged: $(wc -c < "$ADMIN_UPLOAD_DIR/deploy-once.php") bytes, argon2i hash embedded, no plaintext."
+      - name: Upload the administrator bootstrap over strict FTPS
+        if: ${{ inputs.bootstrap_admin == 'YES' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 .github/deploy/upload.py
+        env:
+          UPLOAD_DIR: ${{ env.ADMIN_UPLOAD_DIR }}
+
+      - name: Create or reset the platform administrator
+        if: ${{ inputs.bootstrap_admin == 'YES' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/admin-once-response.txt"
+          set +e
+          code=$(curl --silent --show-error --max-time 120 \
+            -X POST -H "Authorization: Bearer $DEPLOY_TOKEN" \
+            -o "$body" -w '%{http_code}' \
+            "$SITE_ORIGIN/deploy-once.php")
+          curl_status=$?
+          set -e
+          if [ "$curl_status" -eq 0 ] && [ "$code" = "200" ] && grep -q '"status":"initialized"' "$body"; then
+            echo "Administrator bootstrap completed: $(cat "$body")"
+            exit 0
+          fi
+          detail=$(tr -d '\r\n' < "$body" 2>/dev/null | cut -c1-600)
+          echo "::error title=Administrator bootstrap failed::curl exit $curl_status, HTTP ${code:-none}: ${detail:-no response body}"
+          exit 1
+
+      - name: Verify live homepage and Laravel/database health
+        shell: bash
+        run: |
+          set -euo pipefail
+          homepage="$RUNNER_TEMP/homepage.html"
+          code=$(curl --location --silent --show-error --max-time 30 -o "$homepage" -w '%{http_code}' "$SITE_ORIGIN/")
+          if [ "$code" != "200" ]; then
+            echo "::error title=Homepage verification failed::GET / returned HTTP $code (expected 200)."
+            exit 1
+          fi
+          echo "Homepage returned HTTP 200 ($(wc -c < "$homepage") bytes)."
+          curl --fail --silent --show-error --max-time 30 "$SITE_ORIGIN/api/health" | tee "$RUNNER_TEMP/health.json"
+          python3 - <<'PY'
+          import json, os
+          data=json.load(open(os.environ['RUNNER_TEMP']+'/health.json'))
+          if data.get('status')!='ok' or data.get('database')!='ok':
+              raise SystemExit('Live Laravel/database health check failed')
+          print('Live Laravel health check passed.')
+          PY
+          echo "Live site: $SITE_ORIGIN  |  one-shot installer: $SITE_ORIGIN/deploy-once.php (self-deletes)."

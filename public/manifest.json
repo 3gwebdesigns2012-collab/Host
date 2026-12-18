@@ -1,0 +1,21 @@
+{
+  "name": "Remitova — Innovate. Develop. Dominate.",
+  "short_name": "Remitova",
+  "description": "Digital services, infrastructure and business operations in one connected workspace.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0b1325",
+  "theme_color": "#0b1325",
+  "lang": "en",
+  "categories": ["business", "productivity", "utilities"],
+  "icons": [
+    { "src": "/images/logos/remitova-favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Explore services", "url": "/services", "description": "Browse Remitova services" },
+    { "name": "Start a project", "url": "/projects", "description": "Send a project brief" },
+    { "name": "Support", "url": "/support", "description": "Contact the Remitova support team" }
+  ]
+}
