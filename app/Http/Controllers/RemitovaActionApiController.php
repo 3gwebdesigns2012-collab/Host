@@ -368,7 +368,14 @@ class RemitovaActionApiController extends Controller
 
         $to = $request->filled('email') ? (string) $request->input('email') : (string) $user->email;
 
-        Mail::raw($message, function ($mail) use ($to, $subject) {
+        // Platform mail contract: every outbound message renders inside the
+        // master layout via emails.raw-html-wrapper (no Mail::raw/html calls).
+        Mail::send('emails.raw-html-wrapper', [
+            'title' => $subject,
+            'banner' => 'RemitOva Notice',
+            'htmlBody' => nl2br(e($message)),
+            'recipientEmail' => $to,
+        ], function ($mail) use ($to, $subject) {
             $mail->to($to)->subject(Str::limit($subject, 190, ''));
         });
 
