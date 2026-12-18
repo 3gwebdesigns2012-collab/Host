@@ -90,7 +90,7 @@
                         $feePct = (float) ($gw->fee_percent ?? 0);
                     @endphp
                     <option value="{{ $slug }}" @selected($selectedSlug === $slug)>
-                        {{ $labelPrefix }}{{ $gw->name }}@if($feePct > 0) (+{{ rtrim(rtrim(number_format($feePct, 2), '0'), '.') }}% fee)@endif@if($gw->is_default) ★@endif
+                        {{ $labelPrefix }}{{ $gw->name }}@if($feePct > 0) (+{{ rtrim(rtrim(number_format($feePct, 2), '0'), '.') }}% fee)@endif @if($gw->is_default) ★@endif
                     </option>
                 @endforeach
             </select>
