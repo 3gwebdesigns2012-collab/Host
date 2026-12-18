@@ -3,9 +3,11 @@
     $footerItems=\App\Models\NavigationMenuItem::forLocation('footer',auth()->user());
     $footerGroups=$footerItems->groupBy('group_label');
     // TLD-aware decorative wave: Kenya-flag colours on .co.ke hosts, brand colours elsewhere.
+    // Admin override: brand.footer_wave = 'kenya' | 'general' | '' (auto).
+    $waveMode=(string)\App\Models\Setting::getValue('brand.footer_wave','');
     $waveHost=strtolower((string)(parse_url((string)config('app.url'),PHP_URL_HOST)?:request()->getHost()));
     $waveCountry=strtolower((string)($footerBrand['country_name']??''));
-    $waveIsKenya=str_ends_with($waveHost,'.co.ke')||str_contains($waveHost,'.ke.')||str_contains($waveHost,'kenya')||str_contains($waveCountry,'kenya');
+    $waveIsKenya=$waveMode==='kenya'||($waveMode!==''?false:(str_ends_with($waveHost,'.co.ke')||str_contains($waveHost,'.ke.')||str_contains($waveHost,'kenya')||str_contains($waveCountry,'kenya')));
     // Five parallel sine ribbons (same amplitude/phase) flow left→right across the full width.
     $waveTop=function(int $y):string{return 'M0,'.$y.' q180,-22 360,0 t360,0 t360,0 t360,0';};
     $waveBottom=function(int $y):string{return 'q-180,22 -360,0 t-360,0 t-360,0 t-360,0';};

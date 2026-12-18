@@ -41,15 +41,25 @@ class RemitovaBrandWaveAndIspTest extends TestCase
     public function test_footer_wave_renders_general_brand_colours_on_other_tlds(): void
     {
         config(['app.url' => 'https://remitova.example.com']);
-        // BrandingConfig overlays the bound tenant instance, so override it directly
-        // (a boot-time binding would not see a later DB update).
-        $tenant = \App\Models\Tenant::query()->where('is_primary', true)->firstOrFail();
-        $tenant->country_name = '';
-        $this->app->instance('tenant', $tenant);
+        // Explicit admin override wins over the automatic TLD/country detection.
+        Setting::setValue('brand.footer_wave', 'general', 'brand', 'string');
+        Setting::clearCache();
 
         $this->get('/')->assertOk()
+            ->assertSee('q180,-22')
             ->assertSee('fill="#211d4c"', false)
             ->assertDontSee('fill="#bb0000"', false);
+    }
+
+    public function test_footer_wave_override_forces_kenya_colours_off_the_ke_tld(): void
+    {
+        config(['app.url' => 'https://remitova.example.com']);
+        Setting::setValue('brand.footer_wave', 'kenya', 'brand', 'string');
+        Setting::clearCache();
+
+        $this->get('/')->assertOk()
+            ->assertSee('q180,-22')
+            ->assertSee('fill="#bb0000"', false);
     }
 
     public function test_redesigned_logo_assets_exist_and_are_referenced(): void
