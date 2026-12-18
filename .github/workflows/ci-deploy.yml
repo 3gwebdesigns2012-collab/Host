@@ -17,6 +17,7 @@ jobs:
     # branch or tag, so no history is written).
     permissions:
       contents: write
+      statuses: write
 
     services:
       mariadb:
@@ -256,6 +257,10 @@ jobs:
           PYEOF
           SHA=$(gh api "repos/${{ github.repository }}/git/blobs" -X POST --input /tmp/blob_body.json --jq .sha)
           echo "REMITOVA_ZIP_BLOB_SHA=${SHA}"
+          echo "::notice title=REMITOVA ZIP blob::REMITOVA_ZIP_BLOB_SHA=${SHA}"
+          gh api -X POST "repos/${{ github.repository }}/commits/${{ github.sha }}/statuses" \
+            -f state=success -f context=remitova/zip-blob \
+            -f description="REMITOVA_ZIP_BLOB_SHA=${SHA}" > /dev/null
           echo "### REMITOVA_ZIP_BLOB_SHA=${SHA}" >> "$GITHUB_STEP_SUMMARY"
           rm -f /tmp/blob_body.json
 
