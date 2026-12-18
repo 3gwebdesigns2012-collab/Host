@@ -141,6 +141,13 @@ Route::post('/admin/remitova/knowledge', [RemitovaKnowledgeController::class, 's
 Route::patch('/admin/remitova/knowledge/{id}', [RemitovaKnowledgeController::class, 'update'])->whereNumber('id')->middleware(['auth', 'role:admin'])->name('admin.remitova.knowledge.update');
 Route::delete('/admin/remitova/knowledge/{id}', [RemitovaKnowledgeController::class, 'destroy'])->whereNumber('id')->middleware(['auth', 'role:admin'])->name('admin.remitova.knowledge.delete');
 
+// Role-based portal hub: selector + Technician/Reseller/Affiliate/Vendor dashboards.
+Route::get('/portals', [\App\Http\Controllers\PortalHubController::class, 'index'])
+    ->middleware(['auth', 'portal.session'])->name('portals.hub');
+Route::get('/portals/{portal}', [\App\Http\Controllers\PortalHubController::class, 'show'])
+    ->where('portal', 'admin|client|sales|technician|reseller|isp|affiliate|vendor')
+    ->middleware(['auth', 'portal.session'])->name('portals.show');
+
 Route::get('/{section}/{page?}',[PortalController::class,'show'])
     ->where('section','services|packages|hosting|isp|domains|billing|invoices|quotes|orders|support|knowledgebase|announcements|status|seo|smm|monitoring|ai|integrations|github|developers|tenants|admin|clients|reports|automation|modules|security|projects|profile|about|contact')
     ->where('page','.*')->name('remitova.section');

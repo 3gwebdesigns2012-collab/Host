@@ -592,6 +592,10 @@ class PlatformApiController extends Controller
             'amount' => number_format((float) $tax['total'], 2), 'currency' => $currency,
             'invoice_number' => $invoiceNumber, 'url' => url('/invoices'), 'action_label' => 'View invoice',
         ]);
+        // Every order instance notifies both the client on the order and platform admins.
+        app(\App\Services\Orders\OrderNotificationService::class)->notifyOrderCreated((int) $result['order_id'], [
+            'invoice_number' => $invoiceNumber, 'service_name' => $name,
+        ]);
         return response()->json(['id'=>$result['order_id'],'number'=>$orderNumber,'invoice_id'=>$result['invoice_id'],'service_instance_id'=>$result['service_instance_id'],'status'=>'pending','message'=>'Order and invoice created; payment and delivery are not confirmed.'],201);
     }
 

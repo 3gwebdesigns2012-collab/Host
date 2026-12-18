@@ -328,6 +328,25 @@
 @php
     $kadDrawerItems = \App\Models\NavigationMenuItem::forLocation('drawer', auth()->user());
     $kadDrawerGrouped = $kadDrawerItems->groupBy(fn ($it) => $it->group_label ?: 'Remitova workspace');
+    $kadAuthUser = auth()->user();
+    // Admin accounts only ever see Admin Portal tabs in the drawer — external
+    // (public site) pages are hidden for them (spec §2.2 / user requirement).
+    $kadIsAdminDrawer = (bool) ($kadAuthUser && $kadAuthUser->isAdmin());
+    $kadAdminNav = $kadIsAdminDrawer ? \App\Support\AdminPortalMenu::groups($kadAuthUser) : [];
+    // Signed-in clients get their Client Portal tabs pinned above site pages.
+    $kadClientPortalNav = (! $kadIsAdminDrawer && $kadAuthUser) ? [
+        ['remitova.dashboard', 'remitova.dashboard', '🏠 Portal dashboard'],
+        ['remitova.portal.orders', 'remitova.portal.orders', '📦 My orders'],
+        ['remitova.portal.invoices', 'remitova.portal.invoices', '🧾 Invoices & billing'],
+        ['remitova.portal.services', 'remitova.portal.services', '🛠️ My services'],
+        ['remitova.portal.hosting', 'remitova.portal.hosting', '☁️ Hosting'],
+        ['remitova.portal.domains', 'remitova.portal.domains', '🌐 Domains'],
+        ['remitova.portal.quotes', 'remitova.portal.quotes', '📑 Quotes'],
+        ['remitova.portal.downloads', 'remitova.portal.downloads', '⬇️ Downloads & licenses'],
+        ['remitova.portal.support', 'remitova.portal.support', '🎧 Support'],
+        ['remitova.portal.projects', 'remitova.portal.projects', '🚀 Projects'],
+        ['account.profile', 'account.profile*', '👤 My account'],
+    ] : [];
 @endphp
 <body class="kad-edge-page has-mobile-sticky bg-slate-50 text-slate-800 antialiased min-h-screen w-full flex flex-col"
       x-data="{
@@ -432,7 +451,41 @@
                     <button type="button" @click="mobileOpen = false" class="kad-tap-icon rounded-lg bg-slate-100 text-slate-700" aria-label="Close menu">✕</button>
                 </div>
 
-                @if($kadDrawerItems->isNotEmpty())
+                @if($kadIsAdminDrawer)
+                    {{-- Admin Portal tabs only — no external/public pages for admin accounts. --}}
+                    @foreach($kadAdminNav as $grpName => $grpItems)
+                        <div>
+                            <p class="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">{{ $grpName }}</p>
+                            <div class="space-y-0.5">
+                                @foreach($grpItems as [$rn, $mp, $lb])
+                                    @if(\Illuminate\Support\Facades\Route::has($rn))
+                                        <a href="{{ route($rn, [], false) }}" @click="mobileOpen = false"
+                                           data-admin-tab="{{ $rn }}"
+                                           class="flex items-center justify-between gap-2 min-h-[36px] px-2.5 py-1.5 rounded-lg transition {{ request()->routeIs($mp) ? 'bg-[#dc2626] text-white shadow-sm font-bold' : 'text-slate-700 hover:bg-slate-100 hover:text-[#dc2626]' }}">
+                                            <span class="truncate">{{ $lb }}</span>
+                                        </a>
+                                    @endif
+                                @endforeach
+                            </div>
+                        </div>
+                    @endforeach
+                @else
+                    @if($kadClientPortalNav !== [])
+                        <div>
+                            <p class="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">My account</p>
+                            <div class="space-y-0.5">
+                                @foreach($kadClientPortalNav as [$rn, $mp, $lb])
+                                    @if(\Illuminate\Support\Facades\Route::has($rn))
+                                        <a href="{{ route($rn, [], false) }}" @click="mobileOpen = false"
+                                           data-portal-tab="{{ $rn }}"
+                                           class="flex items-center justify-between gap-2 min-h-[36px] px-2.5 py-1.5 rounded-lg transition {{ request()->routeIs($mp) ? 'bg-[#dc2626] text-white shadow-sm font-bold' : 'text-slate-700 hover:bg-slate-100 hover:text-[#dc2626]' }}">
+                                            <span class="truncate">{{ $lb }}</span>
+                                        </a>
+                                    @endif
+                                @endforeach
+                            </div>
+                        </div>
+                    @endif
                     @foreach($kadDrawerGrouped as $grpName => $grpItems)
                         <div>
                             <p class="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">{{ $grpName }}</p>
@@ -454,14 +507,15 @@
                             </div>
                         </div>
                     @endforeach
-                @else
+                @if($kadDrawerItems->isEmpty())
                     {{-- Safe Remitova fallback navigation before the catalog is seeded. --}}
-                    <div class="space-y-0.5">
+                    <div class="space-y-0.5" data-public-fallback>
                         <p class="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Remitova</p>
                         @foreach([['Home','/'],['Services','/services'],['Packages','/packages'],['ISP billing','/portal/isp'],['Hosting','/hosting'],['Domains','/domains'],['Projects','/projects'],['Orders','/orders'],['Billing','/billing'],['Support','/support'],['SEO','/seo'],['Social','/smm'],['Monitoring','/monitoring'],['AI workspace','/ai'],['About','/about'],['Contact','/contact']] as [$label,$url])
                             <a href="{{ $url }}" class="flex items-center gap-2 min-h-[36px] px-2.5 py-1.5 rounded-lg hover:bg-slate-100">{{ $label }}</a>
                         @endforeach
                     </div>
+                    @endif
                 @endif
                 @if($kadTenantCurrencies->count() > 1 || $kadTenantLangs->count() > 1)
                     <div class="mt-3 pt-3 border-t border-slate-200 space-y-2 px-1">
@@ -488,6 +542,7 @@
             <div class="p-3 border-t border-slate-200 bg-slate-50 space-y-2 text-xs">
                 @auth
                     <a href="{{ auth()->user()->isAdmin()?'/admin/remitova':'/portal' }}" class="flex items-center justify-center min-h-[38px] rounded-xl bg-[#0b1325] text-white font-bold hover:bg-slate-800">📊 Remitova workspace</a>
+                    <a href="{{ route('portals.hub') }}" data-portal-hub-link class="flex items-center justify-center min-h-[34px] rounded-lg border border-slate-300 bg-white text-slate-700 font-bold hover:bg-slate-100">🧭 Switch portal</a>
                     @if(auth()->user()->isAdmin())
                         <a href="{{ route('admin.menus.index') }}" class="flex items-center justify-center min-h-[34px] rounded-lg border border-slate-300 bg-white text-slate-700 font-bold hover:bg-slate-100">✏️ Edit Menu Order</a>
                     @endif

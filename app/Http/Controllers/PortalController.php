@@ -264,8 +264,15 @@ class PortalController extends BaseController
                 'created_at' => now(), 'updated_at' => now(),
             ]);
 
-            return ['request_id' => $requestId, 'invoice_number' => $invoiceNumber];
+            return ['request_id' => $requestId, 'invoice_number' => $invoiceNumber, 'order_id' => $orderId];
         });
+
+        // Every order instance notifies both the client on the order and platform admins.
+        app(\App\Services\Orders\OrderNotificationService::class)->notifyOrderCreated((int) $created['order_id'], [
+            'invoice_number' => $created['invoice_number'],
+            'service_name' => 'Domain registration: '.$domain,
+            'url' => url('/invoices'),
+        ]);
 
         app(\App\Services\NotificationTriggerService::class)->fire('domain_request_received', auth()->user(), [
             'domain' => $domain, 'reference' => 'DOM-'.$created['request_id'], 'url' => url('/invoices'),
@@ -300,6 +307,15 @@ class PortalController extends BaseController
             $data['ispResellerSubscription'] = null;
             $data['ispCentralStorefront'] = null;
 
+            // ISP portal tab routing (?tab=) — right tabs for the right routes.
+            $ispTab = trim((string) request()->query('tab', 'overview'));
+            $data['ispTab'] = in_array($ispTab, ['overview', 'plans', 'packages', 'access', 'billing'], true) ? $ispTab : 'overview';
+            // Platform-side (wholesale) billing: Remitova invoices the ISP operator.
+            $data['ispInvoices'] = auth()->check()
+                ? DB::table('remitova_invoices')->where('user_id', auth()->id())->orderByDesc('id')->limit(20)
+                    ->get(['id', 'number', 'status', 'total', 'currency', 'due_at', 'issued_at'])
+                : collect();
+
             try {
                 $user = auth()->user();
                 $summary = app(\App\Services\Remitova\RemitovaIspClient::class)->portalSummary($user ? [
@@ -322,8 +338,33 @@ class PortalController extends BaseController
             }
         }
         $data['services']=Service::with('category')->where('is_published',true)->orderBy('sort_order')->orderByDesc('created_at')->paginate(30);
+        // Admins never order for themselves: storefront order forms become
+        // "order on behalf of client" selectors (order belongs to the client).
+        $data['orderClients'] = collect();
+        if (auth()->check() && auth()->user()->isAdmin()) {
+            $data['orderClients'] = \App\Models\User::query()
+                ->whereNotIn('role', ['admin', 'super_admin', 'superadmin', 'support', 'support_staff'])
+                ->orderBy('name')->limit(300)->get(['id', 'name', 'email']);
+        }
         $packageQuery = ServicePackage::query()->with('category')->where('is_active', true);
-        if ($section === 'packages') $packageQuery->whereNotIn('package_type', HostingProductTypes::TYPES);
+        if ($section === 'packages') {
+            $packageQuery->whereNotIn('package_type', HostingProductTypes::TYPES);
+            // Storefront packages are displayed in their respective category tabs.
+            $activeTab = trim((string) request()->query('tab', ''));
+            $data['activePackageTab'] = $activeTab;
+            $tabPackages = ServicePackage::query()->with('category')->where('is_active', true)
+                ->whereNotIn('package_type', HostingProductTypes::TYPES)->get();
+            $data['packageTabs'] = $tabPackages->groupBy(fn ($p) => (string) ($p->category?->slug ?: 'other'))
+                ->map(fn ($group, $slug) => [
+                    'slug' => $slug,
+                    'name' => $slug === 'other' ? 'Other packages' : (string) ($group->first()->category?->name ?: ucfirst($slug)),
+                    'count' => $group->count(),
+                ])->sortBy('name')->values();
+            $data['packageTabsTotal'] = $tabPackages->count();
+            if ($activeTab !== '' && $activeTab !== 'all') {
+                $packageQuery->whereHas('category', fn ($q) => $q->where('slug', $activeTab));
+            }
+        }
         $data['packages'] = $packageQuery->orderBy('sort_order')->orderByDesc('is_featured')->paginate(30);
         if ($section === 'projects') {
             $projectTypes = ['website', 'ecommerce', 'software', 'mobile-app'];
@@ -595,6 +636,17 @@ class PortalController extends BaseController
             'domain'=>'nullable|string|max:253|regex:/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i',
             'details'=>'nullable|string|max:4000',
         ]);
+        $actor = auth()->user();
+        $orderUserId = (int) $actor->id;
+        $onBehalfClient = null;
+        if ($actor->isAdmin()) {
+            // Admins cannot order for themselves — orders are only created on
+            // behalf of a client account; the order + invoice belong to the client.
+            $request->validate(['client_id' => 'required|integer|exists:users,id']);
+            $onBehalfClient = \App\Models\User::findOrFail((int) $request->input('client_id'));
+            abort_if($onBehalfClient->isAdmin(), 422, 'Select a non-admin client account — admins cannot hold orders.');
+            $orderUserId = (int) $onBehalfClient->id;
+        }
         $service=null;$package=null;
         if(!empty($data['service_id'])) $service=Service::where('is_published',true)->findOrFail($data['service_id']);
         if(!empty($data['package_id'])) $package=ServicePackage::query()->where('is_active',true)->findOrFail($data['package_id']);
@@ -645,9 +697,9 @@ class PortalController extends BaseController
         $periodEnd=BillingCycle::periodEnd(now(),$cycle)?->toDateString();
         $invoiceId=null;
         $createdOrderId=null;
-        DB::transaction(function()use($request,$data,$service,$package,$itemName,$price,$currency,$cycle,$tax,$number,$invoiceNumber,$recurring,$periodStart,$periodEnd,$hostingServerId,$instanceConfiguration,&$invoiceId,&$createdOrderId){
+        DB::transaction(function()use($request,$data,$service,$package,$itemName,$price,$currency,$cycle,$tax,$number,$invoiceNumber,$recurring,$periodStart,$periodEnd,$hostingServerId,$instanceConfiguration,$orderUserId,&$invoiceId,&$createdOrderId){
             $orderId=DB::table('remitova_orders')->insertGetId([
-                'number'=>$number,'user_id'=>auth()->id(),'tenant_id'=>$this->currentTenantId(),
+                'number'=>$number,'user_id'=>$orderUserId,'tenant_id'=>$this->currentTenantId(),
                 'service_id'=>$service?->id,'package_id'=>$package?->id,'status'=>'pending',
                 'subtotal'=>$tax['subtotal'],'tax_total'=>$tax['tax_total'],'total'=>$tax['total'],'currency'=>$currency,
                 'details'=>json_encode(['notes'=>$data['details']??null,'requested_domain'=>isset($data['domain'])?strtolower($data['domain']):null]),
@@ -655,7 +707,7 @@ class PortalController extends BaseController
             ]);
             $createdOrderId = $orderId;
             $instanceId=DB::table('remitova_service_instances')->insertGetId([
-                'tenant_id'=>$this->currentTenantId(),'user_id'=>auth()->id(),'order_id'=>$orderId,
+                'tenant_id'=>$this->currentTenantId(),'user_id'=>$orderUserId,'order_id'=>$orderId,
                 'service_id'=>$service?->id,'package_id'=>$package?->id,'server_id'=>$hostingServerId,'name'=>$itemName,
                 'domain'=>isset($data['domain'])?strtolower($data['domain']):null,'status'=>'pending',
                 'billing_cycle'=>$cycle,'amount'=>$price,'currency'=>$currency,
@@ -665,7 +717,7 @@ class PortalController extends BaseController
             $lines=[['description'=>$itemName,'quantity'=>1,'unit_price'=>$tax['subtotal'],'amount'=>$tax['subtotal'],'currency'=>$currency]];
             if($tax['tax_total']>0)$lines[]=['description'=>'Tax ('.number_format($tax['rate_percent'],2).'%)','quantity'=>1,'unit_price'=>$tax['tax_total'],'amount'=>$tax['tax_total'],'currency'=>$currency];
             $invoiceId=DB::table('remitova_invoices')->insertGetId([
-                'number'=>$invoiceNumber,'user_id'=>auth()->id(),'tenant_id'=>$this->currentTenantId(),
+                'number'=>$invoiceNumber,'user_id'=>$orderUserId,'tenant_id'=>$this->currentTenantId(),
                 'order_id'=>$orderId,'service_instance_id'=>$instanceId,'status'=>$tax['total']<=0?'paid':'due','issued_at'=>now()->toDateString(),
                 'due_at'=>now()->addDays(14)->toDateString(),'subtotal'=>$tax['subtotal'],'tax_total'=>$tax['tax_total'],
                 'total'=>$tax['total'],'amount_paid'=>0,'currency'=>$currency,'lines'=>json_encode($lines),
@@ -682,7 +734,7 @@ class PortalController extends BaseController
                     'created_at'=>now(),'updated_at'=>now(),
                 ]);
             }
-            \App\Services\Orders\OrderLifecycle::recordCreated($orderId,'pending','customer',(int)auth()->id(),auth()->user()?->email,['source'=>'storefront','invoice'=>$invoiceNumber]);
+            \App\Services\Orders\OrderLifecycle::recordCreated($orderId,'pending','customer',(int)auth()->id(),auth()->user()?->email,['source'=>'storefront','invoice'=>$invoiceNumber,'on_behalf_of_client'=>$orderUserId !== (int)auth()->id() ? $orderUserId : null]);
             DB::table('remitova_audit_logs')->insert([
                 'user_id'=>auth()->id(),'tenant_id'=>$this->currentTenantId(),'action'=>'order.created',
                 'subject_type'=>'order','subject_id'=>$orderId,'ip_address'=>$request->ip(),
@@ -697,6 +749,14 @@ class PortalController extends BaseController
             'order_number'=>$number,'service_name'=>$itemName,'amount'=>number_format((float)($tax['total']??$price),2),'currency'=>$currency,
             'invoice_number'=>$invoiceNumber,'url'=>url('/invoices'),'action_label'=>'View invoice',
         ]);
+        // Every order instance notifies BOTH the client on the order and platform admins.
+        app(\App\Services\Orders\OrderNotificationService::class)->notifyOrderCreated((int) $createdOrderId, [
+            'invoice_number' => $invoiceNumber,
+            'service_name' => $itemName,
+        ]);
+        if ($onBehalfClient) {
+            return redirect('/admin/remitova/orders')->with('success','Order '.$number.' created for '.$onBehalfClient->name.' ('.$onBehalfClient->email.'). Invoice '.$invoiceNumber.' belongs to the client account and the client has been notified.');
+        }
         return redirect('/invoices')->with('success','Order '.$number.' is awaiting review. Invoice '.$invoiceNumber.' is available for payment.');
     }
 

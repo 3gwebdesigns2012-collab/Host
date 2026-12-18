@@ -560,6 +560,13 @@ class RemitovaActionApiController extends Controller
         ]);
         \App\Services\Orders\OrderLifecycle::recordCreated($orderId, 'pending', 'customer', $userId, $user->email, ['source' => 'action_api']);
 
+        // Every order instance notifies both the client on the order and platform admins.
+        app(\App\Services\Orders\OrderNotificationService::class)->notifyOrderCreated((int) $orderId, [
+            'service_name' => (string) ($packageId !== null
+                ? DB::table('service_packages')->where('id', $packageId)->value('name')
+                : DB::table('services')->where('id', $serviceId)->value('name')),
+        ]);
+
         return $this->success([
             'orderid' => (int) $orderId,
             'ordernumber' => $number,

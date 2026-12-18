@@ -76,6 +76,23 @@ Still open (tracked, not claimed): named-registrar adapters, Plesk/DirectAdmin, 
 | Brand wave + logo | **Landed.** Footer decorative wave is TLD-aware: Kenya flag colours (black/white/red/white/green) on `.co.ke`, brand colours elsewhere; redesigned RemitOva mark replaces the light/dark PNG logos, wordmark SVG and favicon in place (header, footer, watermark, og and email paths unchanged). |
 | Retention/backup (doc Part 15) | **Documented practice.** History/audit/transaction/entitlement rows are append-only; DB backups remain the host-level responsibility — see `DEPLOYMENT.md` backup step; no automated purge runs against financial or audit tables. |
 
+## Delivery status — 2026-12-18 role-based portal architecture session
+
+| Feature | Status |
+|---|---|
+| RBAC engine (`{portal}.{module}.{action}` keys, `config/permissions.php` catalog, `role_user` pivot, role-union evaluation, legacy `users.role` fallback) | **Landed.** `User::hasPermission()` / `hasAnyPermission()` / `accessiblePortals()`; `perm:` middleware alias logs `access.denied` to `audit_logs`. |
+| Default roles (spec §1.3: Super Admin → Sub-Admin, 17 roles) with allow/deny wildcard grants | **Landed.** `RbacSeeder` seeds roles, permissions, `role_permission` grants and backfills `role_user` from legacy role strings; wired into `DatabaseSeeder`. |
+| 9 portals with distinct menus/privileges (Admin, Client, Sales, Technician, Reseller, ISP, Affiliate, Vendor, Sub-Admin) | **Landed (framework + menus + dashboards).** Admin & Client tabs live in the shared drawers; Sales portal pre-existing; `/portals` hub + `/portals/{technician,reseller,affiliate,vendor}` dashboards render real tickets/fulfillments/server/order counters with honest empty states; Sub-Admin = dynamic RBAC-filtered admin menu. |
+| Admin drawer shows only admin portal tabs; external pages hidden for admins | **Landed.** `AdminPortalMenu::groups()` shared by `layouts/admin` and the `layouts/app` drawer (`data-admin-tab` branch); clients get pinned `data-portal-tab` portal tabs; guests keep the public fallback. |
+| Per-portal session timeout + portal selector | **Landed.** `portal.session` middleware (config minutes; disabled in tests) + `/portals` selector page with access badges. |
+| Admin cannot self-order — orders only on behalf of a client (order + invoice under the client account) | **Landed.** `POST /orders` requires `client_id` for admins (non-admin clients only), order/instance/invoice `user_id` = client, lifecycle metadata `on_behalf_of_client`, success redirects to the admin order flow; storefront forms render the client selector for admins. |
+| Order notifications to BOTH client and platform admins on every order instance | **Landed.** `OrderNotificationService` fires `order_created` (client) + `order_created_admin` (admins) from all four creation points: storefront, domain request, API `AddOrder`, Action API. Templates seeded active. |
+| Storefront packages displayed in their respective tabs | **Landed.** `/packages` category tab bar (`?tab=slug`) with counts + filtered grids. |
+| ISP portal right tabs/routes (overview, operator plans, internet packages, my access, wholesale billing) | **Landed.** `?tab=` routing on `/portal/isp`; billing tab explains the reseller model (Remitova invoices the ISP; the ISP charges its own subscribers with its own workspace payment methods) and lists platform invoices. |
+| Sensitive-action guards, denied-access audit, API `PERMISSION_DENIED` | **Landed** for portal/permission gates (403 + `access.denied` audit + JSON `error_code`). Re-authentication flows for refunds/terminations remain tracked under the WHMCS module sequence above. |
+
+Honest gaps (gated with real empty states, not fake data): reseller storefront provisioning, vendor product moderation/payout ledgers and affiliate marketing assets render "not yet provisioned" panels until their modules land; ISP subscriber/KYC/equipment CRUD lives in the ISP reseller workspace application (`modules/isp-platform`), not the main client portal.
+
 ## Integration and release gates
 
 - No unsupported named panel, registrar, payment, SEO or SMM adapter is represented as live.

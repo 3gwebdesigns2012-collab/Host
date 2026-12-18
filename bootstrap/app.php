@@ -42,6 +42,8 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'role' => RoleMiddleware::class,
+            'perm' => \App\Http\Middleware\EnsurePermission::class,
+            'portal.session' => \App\Http\Middleware\PortalSessionGuard::class,
             'support.guard' => SupportStaffAccessMiddleware::class,
             'tenant' => IdentifyTenantMiddleware::class,
             'not_banned' => EnsureUserIsNotBanned::class,

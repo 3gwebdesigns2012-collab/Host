@@ -9,6 +9,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
@@ -268,6 +269,101 @@ class User extends Authenticatable
     public function tenant(): BelongsTo
     {
         return $this->belongsTo(Tenant::class, 'tenant_id');
+    }
+
+    /**
+     * RBAC roles assigned to this account (role_user pivot).
+     */
+    public function roles(): BelongsToMany
+    {
+        return $this->belongsToMany(Role::class, 'role_user')->withTimestamps();
+    }
+
+    /**
+     * Server-side permission check for {portal}.{module}.{action} keys.
+     * Effective permissions = union of all assigned roles; users without
+     * assigned roles fall back to the legacy users.role mapping.
+     */
+    public function hasPermission(string $key): bool
+    {
+        if ($key === '') {
+            return false;
+        }
+
+        // Global super admins hold every permission.
+        try {
+            if ($this->isGlobalSuperAdmin() && in_array(strtolower((string) $this->role), ['admin', 'super_admin', 'superadmin'], true)) {
+                return true;
+            }
+        } catch (\Throwable) {
+        }
+
+        return \App\Support\PermissionCatalog::anyMatch($this->rbacGrants(), $key);
+    }
+
+    /** @var list<array{allow: list<string>, deny: list<string>}>|null */
+    private ?array $rbacGrantsCache = null;
+
+    /**
+     * Resolve (once per request instance) the allow/deny grant sets for this user.
+     *
+     * @return list<array{allow: list<string>, deny: list<string>}>
+     */
+    private function rbacGrants(): array
+    {
+        if ($this->rbacGrantsCache !== null) {
+            return $this->rbacGrantsCache;
+        }
+
+        $grants = null;
+        try {
+            if (\Illuminate\Support\Facades\Schema::hasTable('role_user')) {
+                $roles = $this->roles()->get();
+                if ($roles->isNotEmpty()) {
+                    $grants = $roles->map(static fn (Role $role) => \App\Support\PermissionCatalog::roleGrants((string) $role->slug))->values()->all();
+                }
+            }
+        } catch (\Throwable) {
+            $grants = null;
+        }
+
+        if ($grants === null) {
+            // Legacy fallback: derive grants from the users.role string.
+            $legacyRole = strtolower((string) $this->role);
+            $roleSlug = config('permissions.legacy_role_map', [])[$legacyRole] ?? null;
+            if ($roleSlug !== null) {
+                $grants = [\App\Support\PermissionCatalog::roleGrants($roleSlug)];
+            } else {
+                $fallback = config('permissions.legacy_permission_fallback', [])[$legacyRole] ?? ['client.*'];
+                $grants = [['allow' => $fallback, 'deny' => []]];
+            }
+        }
+
+        return $this->rbacGrantsCache = $grants;
+    }
+
+    /**
+     * @return list<string> portal slugs this account may enter
+     */
+    public function accessiblePortals(): array
+    {
+        return \App\Support\PermissionCatalog::portalsForUser($this);
+    }
+
+    /**
+     * True when the account holds any of the given permission keys.
+     *
+     * @param  list<string>  $keys
+     */
+    public function hasAnyPermission(array $keys): bool
+    {
+        foreach ($keys as $key) {
+            if ($this->hasPermission($key)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public function isOrganization(): bool
