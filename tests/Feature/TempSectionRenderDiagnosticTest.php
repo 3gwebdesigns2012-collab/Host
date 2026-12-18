@@ -76,7 +76,14 @@ class TempSectionRenderDiagnosticTest extends TestCase
                     .' pagePhpOpen'.substr_count($content, '<?php(')
                     .' pageHost'.substr_count($content, "\$section==='hosting'")
                     .' pageRawBlock'.substr_count($content, '@__raw_block');
+                $re = strpos($src, '@endif');
+                $reCtx = $re === false ? 'NO-RAW-ENDIF' : json_encode(substr($src, max(0, $re - 200), 420));
+                $lns = preg_split('/\r\n|\n|\r/', $src);
+                $l295 = json_encode(array_slice($lns, 288, 14));
+                $rawIfPos = strpos($src, '@if(');
+                $rawIfCtx = $rawIfPos === false ? 'NO-RAW-IF' : json_encode(substr($src, max(0, $rawIfPos - 120), 300));
                 $compiled = 'MATCH='.$bn.' '.$cpmeta.' '.$residue.' '.$pageRaw.' around='.$around.' tail='.$tail
+                    .' reRaw='.$reCtx.' rawIf='.$rawIfCtx.' lines289_302='.$l295
                     .' env'.substr_count($src, '$__env').' phpif'.substr_count($src, '<?php if($section')
                     .' atif'.substr_count($src, '@if(').' elseifphp'.substr_count($src, 'elseif($section')
                     .' rawelseif'.substr_count($src, '@elseif($section')
