@@ -8,49 +8,41 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
-/** TEMPORARY CI probe v2 — deleted before merge. */
+/** TEMPORARY CI probe v3 — deleted before merge. */
 class TmpCiProbeTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_probe_failing_pages(): void
+    public function test_probe_isp_exception(): void
     {
         $admin = User::query()->create([
             'tenant_id' => 1, 'name' => 'Probe Admin', 'email' => 'probe-admin@example.test',
             'password' => bcrypt('secret'), 'role' => 'admin',
         ]);
+        $resp = $this->actingAs($admin)->get('/portal/isp');
+        $ex = $resp->exception;
+        $this->fail('ISP '.$resp->status().' '.($ex ? get_class($ex).':'.$ex->getMessage().' @'.basename((string) $ex->getFile()).':'.$ex->getLine() : 'no-exception'));
+    }
+
+    public function test_probe_client_sections(): void
+    {
         $client = User::query()->create([
             'tenant_id' => 1, 'name' => 'Probe Client', 'email' => 'probe-client@example.test',
             'password' => bcrypt('secret'), 'role' => 'user',
         ]);
-
         $parts = [];
-        foreach ([['admin', '/portal/isp'], ['client', '/portal/orders'], ['client', '/portal/quotes'], ['admin', '/portal/services'], ['admin', '/portal/domains']] as [$who, $url]) {
-            $actor = $who === 'admin' ? $admin : $client;
-            $resp = $this->actingAs($actor)->get($url);
+        foreach (['/portal/orders', '/portal/quotes', '/portal/downloads'] as $url) {
+            $resp = $this->actingAs($client)->get($url);
             $body = (string) $resp->getContent();
             preg_match('/\[SEC=[^\]]*\]/', $body, $m1);
             preg_match('/\[SEC-END=[^\]]*\]/', $body, $m2);
             $flags = [];
-            if (str_contains($body, 'Provider setup is explicit')) { $flags[] = 'ELSE'; }
-            if (str_contains($body, 'BR-SERVICES-OK')) { $flags[] = 'srv'; }
-            if (str_contains($body, 'BR-ISP-OK')) { $flags[] = 'isp'; }
-            if (str_contains($body, 'BR-DOMAINS-OK')) { $flags[] = 'dom'; }
-            if (str_contains($body, 'BR-BILLING-OK')) { $flags[] = 'bil'; }
-            if (str_contains($body, 'BR-DOWNLOADS-OK')) { $flags[] = 'dl'; }
-            if (str_contains($body, 'Status history')) { $flags[] = 'hist'; }
-            $err = '';
-            if ($resp->status() >= 500) {
-                if (preg_match('/Undefined variable[^<]{0,90}/', $body, $e)) {
-                    $err = ' E:'.$e[0];
-                } else {
-                    $plain = trim(preg_replace('/\s+/', ' ', strip_tags($body)));
-                    $err = ' E:'.substr($plain, 0, 130);
-                }
+            foreach (['Provider setup is explicit' => 'ELSE', 'BR-BILLING-OK' => 'bil', 'BR-DOWNLOADS-OK' => 'dl', 'Status history' => 'hist', 'Build the agreed' => 'quo'] as $needle => $flag) {
+                if (str_contains($body, $needle)) { $flags[] = $flag; }
             }
-            $parts[] = $who.$url.'=>'.$resp->status().' '.($m1[0] ?? '-').' '.($m2[0] ?? '-').' ['.implode(',', $flags).']'.$err;
+            $ex = $resp->exception;
+            $parts[] = $url.'=>'.$resp->status().' '.($m1[0] ?? '-').' '.($m2[0] ?? '-').' ['.implode(',', $flags).']'.($ex ? ' EX:'.get_class($ex).':'.$ex->getMessage() : '');
         }
-
-        $this->fail('PROBES '.implode(' || ', $parts));
+        $this->fail('CLI '.implode(' | ', $parts));
     }
 }
