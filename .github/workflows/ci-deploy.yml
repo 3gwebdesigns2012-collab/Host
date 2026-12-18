@@ -301,24 +301,24 @@ jobs:
       - name: Checkout repository for Hostinger FTP deploy
         env:
           HOSTINGER_SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
-          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST }}
+          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST || secrets.HOSTINGER_FTP_HOSTNAME || vars.HOSTINGER_FTP_HOSTNAME || secrets.HOSTINGER_FTP_SERVER || secrets.HOSTINGER_FTP_IP }}
         if: env.HOSTINGER_SSH_HOST == '' && env.HOSTINGER_FTP_HOST != ''
         uses: actions/checkout@v5
 
       - name: Deploy to Hostinger via FTP/FTPS (pure PHP — preserves .env, vendor & uploads)
         env:
           HOSTINGER_SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
-          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST }}
-          HOSTINGER_FTP_USER: ${{ secrets.HOSTINGER_FTP_USER || vars.HOSTINGER_FTP_USER }}
+          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST || secrets.HOSTINGER_FTP_HOSTNAME || vars.HOSTINGER_FTP_HOSTNAME || secrets.HOSTINGER_FTP_SERVER || secrets.HOSTINGER_FTP_IP }}
+          HOSTINGER_FTP_USER: ${{ secrets.HOSTINGER_FTP_USER || vars.HOSTINGER_FTP_USER || secrets.HOSTINGER_FTP_USERNAME || vars.HOSTINGER_FTP_USERNAME }}
           VAR_FTP_HOST: ${{ vars.HOSTINGER_FTP_HOST }}
           VAR_FTP_USER: ${{ vars.HOSTINGER_FTP_USER }}
           VAR_FTP_PORT: ${{ vars.HOSTINGER_FTP_PORT }}
           VAR_APP_PATH: ${{ vars.HOSTINGER_APP_PATH }}
           # Variable is a deliberately easy override: without it a wrong Secret can only be
           # fixed by rotating the credential, since a Secret's value cannot be re-read.
-          HOSTINGER_FTP_PASSWORD: ${{ vars.HOSTINGER_FTP_PASSWORD || secrets.HOSTINGER_FTP_PASSWORD }}
-          HOSTINGER_FTP_PORT: ${{ secrets.HOSTINGER_FTP_PORT || vars.HOSTINGER_FTP_PORT }}
-          HOSTINGER_APP_PATH: ${{ secrets.HOSTINGER_APP_PATH || vars.HOSTINGER_APP_PATH }}
+          HOSTINGER_FTP_PASSWORD: ${{ vars.HOSTINGER_FTP_PASSWORD || secrets.HOSTINGER_FTP_PASSWORD || secrets.HOSTINGER_FTP_PASS || vars.HOSTINGER_FTP_PASS }}
+          HOSTINGER_FTP_PORT: ${{ secrets.HOSTINGER_FTP_PORT || vars.HOSTINGER_FTP_PORT || secrets.HOSTINGER_PORT || vars.HOSTINGER_PORT }}
+          HOSTINGER_APP_PATH: ${{ secrets.HOSTINGER_APP_PATH || vars.HOSTINGER_APP_PATH || secrets.HOSTINGER_FTP_APP_PATH || vars.HOSTINGER_FTP_APP_PATH || secrets.HOSTINGER_FTP_PATH || vars.HOSTINGER_FTP_PATH }}
         if: env.HOSTINGER_SSH_HOST == '' && env.HOSTINGER_FTP_HOST != ''
         shell: bash
         run: |
@@ -586,8 +586,8 @@ jobs:
       - name: Ping live site to trigger auto-migrations & cache flush
         env:
           HOSTINGER_SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
-          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST }}
-          LIVE_APP_URL: ${{ vars.APP_URL || secrets.APP_URL || 'https://remitova.co.ke' }}
+          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST || secrets.HOSTINGER_FTP_HOSTNAME || vars.HOSTINGER_FTP_HOSTNAME || secrets.HOSTINGER_FTP_SERVER || secrets.HOSTINGER_FTP_IP }}
+          LIVE_APP_URL: ${{ vars.APP_URL || secrets.APP_URL || vars.SITE_URL || secrets.SITE_URL || 'https://remitova.co.ke' }}
         if: success() && (env.HOSTINGER_SSH_HOST != '' || env.HOSTINGER_FTP_HOST != '')
         shell: bash
         run: |
@@ -604,7 +604,7 @@ jobs:
       - name: Notice when neither SSH nor FTP deploy secrets are configured
         env:
           HOSTINGER_SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
-          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST }}
+          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST || secrets.HOSTINGER_FTP_HOSTNAME || vars.HOSTINGER_FTP_HOSTNAME || secrets.HOSTINGER_FTP_SERVER || secrets.HOSTINGER_FTP_IP }}
         if: env.HOSTINGER_SSH_HOST == '' && env.HOSTINGER_FTP_HOST == ''
         run: |
           echo "::notice::Hostinger auto-deploy skipped: configure either HOSTINGER_SSH_* or HOSTINGER_FTP_HOST / HOSTINGER_FTP_USER / HOSTINGER_FTP_PASSWORD (plus optional HOSTINGER_FTP_PORT=21 and HOSTINGER_APP_PATH=public_html) in repository Secrets."
