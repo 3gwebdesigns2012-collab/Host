@@ -27,10 +27,11 @@
         @csrf
         <h3 class="text-sm font-black text-slate-900">➕ Add New Menu Link</h3>
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
-            <select name="location" class="border border-slate-300 rounded-xl px-3 py-2 font-semibold">
-                <option value="header">Top Header Bar (PC)</option>
-                <option value="drawer">Left Sidebar / Drawer</option>
-            </select>
+                <select name="location" class="border border-slate-300 rounded-xl px-3 py-2 font-semibold">
+                    <option value="header">Top Header Bar (PC)</option>
+                    <option value="drawer">Left Sidebar / Drawer</option>
+                    <option value="footer">Footer (directory)</option>
+                </select>
             <input type="text" name="group_label" placeholder="Group (for drawer)" class="border border-slate-300 rounded-xl px-3 py-2">
             <input type="text" name="icon" placeholder="Icon e.g. 🧩" class="border border-slate-300 rounded-xl px-3 py-2">
             <input type="text" name="label" required placeholder="Label *" class="border border-slate-300 rounded-xl px-3 py-2">
@@ -53,14 +54,14 @@
     </form>
 
     @php
-        $allMenuItems = $headerItems->concat($drawerItems)->values();
+        $allMenuItems = $headerItems->concat($drawerItems)->concat($footerItems ?? collect())->values();
     @endphp
 
     <!-- Bulk Reorder & Save Form -->
     <form method="POST" action="{{ route('admin.menus.save-order') }}" class="space-y-6" id="kadMenuOrderForm">
         @csrf
 
-        @foreach(['header' => ['Top Header Bar Tabs (PC — keep concise)', $headerItems], 'drawer' => ['Left Sidebar / Drawer Menu (Open on PC, slide-in on mobile)', $drawerItems]] as $locKey => [$sectionTitle, $list])
+        @foreach(['header' => ['Top Header Bar Tabs (PC — keep concise)', $headerItems], 'drawer' => ['Left Sidebar / Drawer Menu (Open on PC, slide-in on mobile)', $drawerItems], 'footer' => ['Footer Directory (low-traffic full service & company links)', $footerItems ?? collect()]] as $locKey => [$sectionTitle, $list])
             <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <div class="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-3">
                     <h3 class="font-black text-sm text-slate-900">{{ $sectionTitle }} <span class="text-slate-400 font-semibold">({{ $list->count() }})</span></h3>
@@ -100,6 +101,7 @@
                                         <select name="items[{{ $item->id }}][location]" class="border rounded-lg px-2 py-1">
                                             <option value="header" @selected($item->location === 'header')>Header</option>
                                             <option value="drawer" @selected($item->location === 'drawer')>Drawer</option>
+                                            <option value="footer" @selected($item->location === 'footer')>Footer</option>
                                         </select>
                                     </td>
                                     <td class="px-3 py-2">

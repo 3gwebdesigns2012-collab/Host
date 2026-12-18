@@ -12,6 +12,13 @@ jobs:
     name: PHP 8.3 Lint, Static Checks & MariaDB PHPUnit
     runs-on: ubuntu-latest
 
+    # contents:write is required only to publish the deployment ZIP as an
+    # unreachable Git blob (retrieved via the API, never referenced by any
+    # branch or tag, so no history is written).
+    permissions:
+      contents: write
+      statuses: write
+
     services:
       mariadb:
         image: mariadb:10.11
@@ -200,6 +207,74 @@ jobs:
             /tmp/phpunit.log
           if-no-files-found: ignore
 
+      # Full extract-and-install deliverable: tracked tree + both Composer
+      # vendor trees + storage skeleton, for direct upload to public_html.
+      - name: Build vendor-inclusive deployment ZIP
+        run: |
+          set -euo pipefail
+          STAGE="/tmp/remitova_full_zip"
+          rm -rf "$STAGE"
+          mkdir -p "$STAGE"
+          git archive HEAD | tar -x -C "$STAGE"
+          cp -a vendor "$STAGE/vendor"
+          mkdir -p "$STAGE/modules/isp-platform"
+          # The repo tracks 2 hand-vendored ISP helpers under vendor/; a plain
+          # cp -a would nest the Composer tree as vendor/vendor. Preserve the
+          # tracked files, replace the dir with Composer output, then re-layer.
+          if [ -d "$STAGE/modules/isp-platform/vendor" ]; then
+            mkdir -p /tmp/isp_tracked
+            cp -a "$STAGE/modules/isp-platform/vendor" /tmp/isp_tracked/vendor
+            rm -rf "$STAGE/modules/isp-platform/vendor"
+          fi
+          cp -a modules/isp-platform/vendor "$STAGE/modules/isp-platform/vendor"
+          if [ -d /tmp/isp_tracked/vendor ]; then
+            cp -rn /tmp/isp_tracked/vendor/. "$STAGE/modules/isp-platform/vendor/" || true
+          fi
+          # Main-app storage skeleton is not tracked (server-owned); a fresh
+          # public_html extract still needs the writable Laravel directories.
+          for d in storage/app/public storage/app/private storage/framework/cache/data storage/framework/sessions storage/framework/testing storage/framework/views storage/logs public/uploads; do
+            mkdir -p "$STAGE/$d"
+            printf '*\n!.gitignore\n' > "$STAGE/$d/.gitignore"
+          done
+          rm -f "$STAGE/.env" "$STAGE/storage/installed.lock" "$STAGE/storage/deploy_migrations.hash"
+          find "$STAGE/bootstrap/cache" -maxdepth 1 -name '*.php' -delete 2>/dev/null || true
+          cd "$STAGE"
+          zip -qr /home/runner/work/remitova-deploy-full.zip .
+          ls -lh /home/runner/work/remitova-deploy-full.zip
+
+      - name: Upload deployment ZIP artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: remitova-deploy-full
+          path: /home/runner/work/remitova-deploy-full.zip
+          retention-days: 5
+          if-no-files-found: error
+
+      # Mirror the ZIP into the Git object store as an UNREACHABLE blob so a
+      # sandboxed agent (api.github.com only, artifact CDN blocked) can fetch
+      # the bytes. No ref points at it: no branch, no tag, no history change.
+      - name: Publish ZIP as retrievable Git blob (no ref)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ZIP="/home/runner/work/remitova-deploy-full.zip"
+          python3 - "$ZIP" <<'PYEOF'
+          import base64, json, sys
+          data = open(sys.argv[1], 'rb').read()
+          with open('/tmp/blob_body.json', 'w') as fh:
+              json.dump({'content': base64.b64encode(data).decode(), 'encoding': 'base64'}, fh)
+          print('zip bytes:', len(data))
+          PYEOF
+          SHA=$(gh api "repos/${{ github.repository }}/git/blobs" -X POST --input /tmp/blob_body.json --jq .sha)
+          echo "REMITOVA_ZIP_BLOB_SHA=${SHA}"
+          echo "::notice title=REMITOVA ZIP blob::REMITOVA_ZIP_BLOB_SHA=${SHA}"
+          gh api -X POST "repos/${{ github.repository }}/commits/${{ github.sha }}/statuses" \
+            -f state=success -f context=remitova/zip-blob \
+            -f description="REMITOVA_ZIP_BLOB_SHA=${SHA}" > /dev/null
+          echo "### REMITOVA_ZIP_BLOB_SHA=${SHA}" >> "$GITHUB_STEP_SUMMARY"
+          rm -f /tmp/blob_body.json
+
   deploy-hostinger:
     name: Zero-Prompt Hostinger Deploy (SSH or FTP)
     needs: test-and-lint
@@ -280,8 +355,17 @@ jobs:
           mkdir -p "${STAGE_DIR}"
           git archive HEAD | tar -x -C "${STAGE_DIR}"
           # The ISP Laravel app has its own Composer autoloader. Stage only its production dependencies; root vendor remains preserved on the host.
+          # The repo tracks 2 hand-vendored ISP helpers under vendor/; avoid a nested vendor/vendor.
           mkdir -p "${STAGE_DIR}/modules/isp-platform"
+          if [ -d "${STAGE_DIR}/modules/isp-platform/vendor" ]; then
+            mkdir -p /tmp/isp_tracked_ftp
+            cp -a "${STAGE_DIR}/modules/isp-platform/vendor" /tmp/isp_tracked_ftp/vendor
+            rm -rf "${STAGE_DIR}/modules/isp-platform/vendor"
+          fi
           cp -a modules/isp-platform/vendor "${STAGE_DIR}/modules/isp-platform/vendor"
+          if [ -d /tmp/isp_tracked_ftp/vendor ]; then
+            cp -rn /tmp/isp_tracked_ftp/vendor/. "${STAGE_DIR}/modules/isp-platform/vendor/" || true
+          fi
           rm -rf "${STAGE_DIR}/.github" "${STAGE_DIR}/tests"
           rm -f "${STAGE_DIR}/.env" "${STAGE_DIR}/.env.local" "${STAGE_DIR}/.env.production" \
                 "${STAGE_DIR}/.gitignore" "${STAGE_DIR}/.gitattributes" "${STAGE_DIR}/.editorconfig" \

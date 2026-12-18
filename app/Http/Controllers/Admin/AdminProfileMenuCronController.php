@@ -108,7 +108,7 @@ class AdminProfileMenuCronController extends Controller
     public function storeMenu(Request $request): RedirectResponse
     {
         $data = $request->validate([
-            'location' => 'required|in:header,drawer',
+            'location' => 'required|in:header,drawer,footer',
             'group_label' => 'nullable|string|max:64',
             'label' => 'required|string|max:80',
             'icon' => 'nullable|string|max:24',
@@ -144,7 +144,7 @@ class AdminProfileMenuCronController extends Controller
             'items.*.icon' => 'nullable|string|max:24',
             'items.*.url' => 'required|string|max:255',
             'items.*.group_label' => 'nullable|string|max:64',
-            'items.*.location' => 'required|in:header,drawer',
+            'items.*.location' => 'required|in:header,drawer,footer',
             'items.*.visibility' => 'required|in:all,guest,auth,organization,dealer,admin',
             'items.*.badge' => 'nullable|string|max:24',
             'items.*.sort_order' => 'required|integer|min:0|max:9999',

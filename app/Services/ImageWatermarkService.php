@@ -71,6 +71,9 @@ class ImageWatermarkService
 
             $pad = max(10, (int) round(min($imgW, $imgH) * 0.025));
             $logoPath = $this->resolveLogoFilePath();
+            $logoPlaced = false;
+            $logoRightEdge = 0;
+            $logoMidY = 0;
 
             if ($logoPath) {
                 $lInfo = @getimagesize($logoPath);
@@ -100,8 +103,27 @@ class ImageWatermarkService
                     imagedestroy($resized);
                     imagedestroy($logo);
 
-                    return $this->saveGdImage($canvas, $absoluteImagePath, $mime, (int) Setting::getValue('images.quality', 85));
+                    $logoPlaced = true;
+                    $logoRightEdge = $dstX + $targetW + 6;
+                    $logoMidY = $dstY + (int) ($targetH / 2);
                 }
+            }
+
+            if ($logoPlaced) {
+                // "Remitova" name stamped beside the logo, bottom-left corner.
+                $brand = (string) Setting::getValue('general.site_name', 'REMITOVA');
+                $font = $imgW >= 900 ? 5 : ($imgW >= 500 ? 3 : 2);
+                $textW = imagefontwidth($font) * strlen($brand);
+                $textH = imagefontheight($font);
+                $tx = min($imgW - $textW - 14, $logoRightEdge + 12);
+                $ty = max(4, min($imgH - $textH - 8, $logoMidY - (int) ($textH / 2)));
+                $alpha = max(0, min(127, (int) round(127 - ($opacity * 1.1))));
+                $plate = imagecolorallocatealpha($canvas, 11, 19, 37, $alpha);
+                $white = imagecolorallocate($canvas, 255, 255, 255);
+                imagefilledrectangle($canvas, max(0, $tx - 7), max(0, $ty - 5), min($imgW, $tx + $textW + 7), min($imgH, $ty + $textH + 5), $plate);
+                imagestring($canvas, $font, $tx, $ty, $brand, $white);
+
+                return $this->saveGdImage($canvas, $absoluteImagePath, $mime, (int) Setting::getValue('images.quality', 85));
             }
 
             // Crisp built-in GD bottom-left Remitova badge fallback

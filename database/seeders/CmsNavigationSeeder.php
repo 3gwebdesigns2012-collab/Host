@@ -58,7 +58,7 @@ class CmsNavigationSeeder extends Seeder
 
     public function run(): void
     {
-        // Company pages → main header nav and hamburger drawer.
+        // Company pages → hamburger drawer (all) + concise PC header (top 10 only).
         $companyPages = CmsPage::query()
             ->where('show_in_header', true)
             ->where('is_published', true)
@@ -67,8 +67,9 @@ class CmsNavigationSeeder extends Seeder
 
         foreach ($companyPages as $i => $page) {
             $url = '/page/'.$page->slug;
+            $locations = $i < 10 ? [['header', 100 + $i], ['drawer', 100 + $i]] : [['drawer', 100 + $i]];
 
-            foreach ([['header', 100 + $i], ['drawer', 100 + $i]] as [$location, $sort]) {
+            foreach ($locations as [$location, $sort]) {
                 $item = NavigationMenuItem::firstOrCreate(
                     ['location' => $location, 'url' => $url],
                     [
@@ -92,6 +93,54 @@ class CmsNavigationSeeder extends Seeder
                     'visibility' => 'all',
                 ]);
             }
+        }
+
+        // Highly important service pages → PC header + drawer (footer keeps the full directory).
+        $keyServices = [
+            'shared-hosting' => 'Shared Hosting',
+            'vps-hosting' => 'VPS Hosting',
+            'domain-registration' => 'Domains',
+            'corporate-websites' => 'Web Development',
+            'ecommerce-development' => 'E-commerce',
+            'technical-seo' => 'SEO Services',
+            'penetration-testing' => 'Cyber Security',
+            'ai-assistants' => 'AI Services',
+        ];
+        $serviceIndex = 0;
+        foreach ($keyServices as $slug => $label) {
+            if (! CmsPage::query()->where('slug', $slug)->where('is_published', true)->exists()) {
+                continue;
+            }
+            $url = '/page/'.$slug;
+            $locations = $serviceIndex < 6
+                ? [['header', 200 + $serviceIndex], ['drawer', 200 + $serviceIndex]]
+                : [['drawer', 200 + $serviceIndex]];
+
+            foreach ($locations as [$location, $sort]) {
+                $item = NavigationMenuItem::firstOrCreate(
+                    ['location' => $location, 'url' => $url],
+                    [
+                        'group_label' => 'Services',
+                        'label' => $label,
+                        'icon' => '',
+                        'route_name' => null,
+                        'badge' => null,
+                        'badge_color' => 'emerald',
+                        'sort_order' => $sort,
+                        'is_active' => true,
+                        'open_in_new_tab' => false,
+                        'visibility' => 'all',
+                    ],
+                );
+                $item->update([
+                    'label' => $label,
+                    'group_label' => 'Services',
+                    'sort_order' => $sort,
+                    'is_active' => true,
+                    'visibility' => 'all',
+                ]);
+            }
+            $serviceIndex++;
         }
 
         // Service pages → four-column footer directory.

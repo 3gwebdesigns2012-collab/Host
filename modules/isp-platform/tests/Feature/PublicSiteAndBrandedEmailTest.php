@@ -36,7 +36,7 @@ final class PublicSiteAndBrandedEmailTest extends TestCase
             'whatsapp' => '',
         ]);
 
-        foreach (['/', '/contact', '/blog', '/shop', '/shop/cart', '/shop/checkout'] as $path) {
+        foreach (['/', '/contact', '/shop', '/shop/cart', '/shop/checkout'] as $path) {
             $response = $this->get($path)->assertOk();
             $html = (string)$response->getContent();
             self::assertStringContainsString('class="whatsapp-float"', $html, "GET {$path} should render the floating chat widget.");
@@ -143,16 +143,12 @@ final class PublicSiteAndBrandedEmailTest extends TestCase
             'created_at' => now(), 'updated_at' => now(),
         ]);
 
-        $blog = $this->get('/blog')->assertOk();
-        self::assertStringContainsString('A useful guide', (string)$blog->getContent());
-        self::assertStringContainsString('https://images.example.test/blog.jpg', (string)$blog->getContent());
-        self::assertStringNotContainsString('Unpublished draft', (string)$blog->getContent());
+        // Unified blog: the module newsroom redirects to the main RemitOva website.
+        $blog = $this->get('/blog')->assertStatus(301);
+        self::assertStringEndsWith('/blog', (string)$blog->headers->get('Location'));
 
-        $article = $this->get('/blog/first-blog')->assertOk();
-        self::assertStringContainsString('<title>A useful guide | Zuri Networks</title>', (string)$article->getContent());
-        self::assertStringContainsString('An editorial summary.', (string)$article->getContent());
-        self::assertStringContainsString('/og/cms/first-blog.svg', (string)$article->getContent());
-        self::assertStringNotContainsString('<script>alert(9)</script>', strtolower((string)$article->getContent()));
+        $article = $this->get('/blog/first-blog')->assertStatus(301);
+        self::assertStringEndsWith('/blog/first-blog', (string)$article->headers->get('Location'));
 
         $this->get('/draft-story')->assertNotFound();
         DB::table('kb_articles')->insert([

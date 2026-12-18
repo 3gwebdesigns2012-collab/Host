@@ -18,6 +18,14 @@ class HostingProvisioner
             $response = $this->hostingerRequest($server, 'GET', '/api/hosting/v1/orders', ['per_page' => 1]);
             return ['ok' => true, 'message' => 'Hostinger API authenticated; existing Web/Cloud hosting orders are accessible.'];
         }
+        if ($server->module === 'cyberpanel') {
+            try {
+                $this->cyberpanelRequest($server, 'getUsers', []);
+            } catch (Throwable $e) {
+                return ['ok' => false, 'message' => Str::limit($e->getMessage(), 250)];
+            }
+            return ['ok' => true, 'message' => 'CyberPanel API authenticated; panel users are accessible.'];
+        }
         if ($server->module === 'custom_api') {
             $result = $this->customRequest($server, 'TestConnection', []);
             return ['ok' => true, 'message' => Str::limit((string) ($result['message'] ?? 'Custom reseller API reachable.'), 250)];
@@ -64,6 +72,8 @@ class HostingProvisioner
             }
             $plans = data_get($response->json(), 'data.pkg', []);
             if (! $response->successful() || ! is_array($plans)) throw new RuntimeException('WHM did not return a package list.');
+        } elseif ($server->module === 'cyberpanel') {
+            throw new RuntimeException('CyberPanel package import is not exposed by this adapter; map the provider package name manually on the catalog product.');
         } else {
             throw new RuntimeException('Package import is available for cPanel/WHM and custom API servers.');
         }
@@ -111,8 +121,12 @@ class HostingProvisioner
             }
             $accounts = data_get($response->json(), 'data.acct', []);
             if (! $response->successful() || ! is_array($accounts)) throw new RuntimeException('WHM did not return an account inventory.');
+        } elseif ($server->module === 'cyberpanel') {
+            $result = $this->cyberpanelRequest($server, 'getUsers', []);
+            $raw = is_array($result['data'] ?? null) ? $result['data'] : [];
+            $accounts = is_array($raw['result'] ?? null) ? $raw['result'] : (array_filter($raw, 'is_array'));
         } else {
-            throw new RuntimeException('Account synchronization is supported only by cPanel/WHM and custom API servers.');
+            throw new RuntimeException('Account synchronization is supported only by cPanel/WHM, CyberPanel and custom API servers.');
         }
 
         if (! is_array($accounts) || ! array_is_list($accounts)) throw new RuntimeException('Hosting provider returned an invalid account inventory.');
@@ -146,22 +160,23 @@ class HostingProvisioner
     /** Create one hosted account. The generated password is encrypted for a one-time customer reveal. */
     public function provision(object $server, object $instance, string $email): array
     {
-        if (! in_array($server->module, ['cpanel', 'custom_api', 'hostinger'], true)) throw new RuntimeException('Automatic provisioning is unavailable for this server module.');
+        if (! in_array($server->module, ['cpanel', 'custom_api', 'hostinger', 'cyberpanel'], true)) throw new RuntimeException('Automatic provisioning is unavailable for this server module.');
         $configuration = json_decode((string) $instance->configuration, true) ?: [];
         $productType = (string) ($configuration['product_type'] ?? '');
         if (! HostingProductTypes::supports($productType)) throw new RuntimeException('Choose a supported hosting product type before provisioning.');
-        if (in_array($server->module, ['cpanel', 'hostinger'], true) && $productType !== 'hosting') {
+        if (in_array($server->module, ['cpanel', 'hostinger', 'cyberpanel'], true) && $productType !== 'hosting') {
             throw new RuntimeException('This provider adapter currently provisions shared hosting websites only.');
         }
-        $planKey = $server->module === 'cpanel' ? 'cpanel_plan' : 'reseller_plan';
+        $planKey = in_array($server->module, ['cpanel', 'cyberpanel'], true) ? 'cpanel_plan' : 'reseller_plan';
         if (trim((string) ($configuration[$planKey] ?? '')) === '') {
             throw new RuntimeException('Map this catalog product to an exact provider plan before provisioning.');
         }
-        if (in_array($server->module, ['cpanel', 'hostinger'], true) && (! $instance->domain || ! preg_match('/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i', (string) $instance->domain) || ($server->module === 'hostinger' && str_starts_with(strtolower((string) $instance->domain), 'www.')))) {
+        if (in_array($server->module, ['cpanel', 'hostinger', 'cyberpanel'], true) && (! $instance->domain || ! preg_match('/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/i', (string) $instance->domain) || ($server->module === 'hostinger' && str_starts_with(strtolower((string) $instance->domain), 'www.')))) {
             throw new RuntimeException('A valid domain is required before provisioning this hosting website.');
         }
         if ($server->module === 'custom_api') return $this->provisionCustomApi($server, $instance, $email);
         if ($server->module === 'hostinger') return $this->provisionHostinger($server, $instance);
+        if ($server->module === 'cyberpanel') return $this->provisionCyberpanel($server, $instance, $email);
         $credentials = $this->credentials((string) $server->credentials);
         $base = $this->baseUrl($server);
         $health = $this->test($server);
@@ -220,6 +235,9 @@ class HostingProvisioner
     {
         if ($server->module === 'hostinger') {
             throw new RuntimeException('The Hostinger hosting API does not expose a supported hPanel SSO action in this adapter.');
+        }
+        if ($server->module === 'cyberpanel') {
+            throw new RuntimeException('CyberPanel does not expose a supported single sign-on action in this adapter; use the panel login URL instead.');
         }
         $maximumUsernameLength = $server->module === 'cpanel' ? 16 : 120;
         if (! $instance->username || ! preg_match('/^[a-z0-9]{1,'.$maximumUsernameLength.'}$/i', (string) $instance->username)) {
@@ -285,6 +303,8 @@ class HostingProvisioner
             $account = data_get($response->json(), 'data.acct.0');
             if (! $response->successful() || ! is_array($account)) throw new RuntimeException('WHM did not return a hosting usage summary.');
             $metrics = array_intersect_key($account, array_flip(['diskused', 'disklimit', 'bwused', 'bwlimit', 'ip', 'domain', 'suspended', 'maxaddon']));
+        } elseif ($server->module === 'cyberpanel') {
+            throw new RuntimeException('Usage reporting is unavailable for CyberPanel servers in this adapter.');
         } else {
             throw new RuntimeException('Usage reporting is unavailable for manual hosting services.');
         }
@@ -303,6 +323,7 @@ class HostingProvisioner
             throw new RuntimeException('Enter a valid provider package identifier before changing the service.');
         }
         if ($server->module === 'custom_api') return $this->manageCustomApi($server, $instance, $action, $value, $idempotencyKey);
+        if ($server->module === 'cyberpanel') return $this->manageCyberpanel($server, $instance, $action, $value);
         if ($server->module !== 'cpanel') throw new RuntimeException('Hosting lifecycle actions are currently available only for supported API modules.');
         if (! $instance->username || ! preg_match('/^[a-z0-9]{1,16}$/i', (string) $instance->username)) {
             throw new RuntimeException('The hosting account username is missing or invalid.');
@@ -427,6 +448,109 @@ class HostingProvisioner
             throw new RuntimeException('Hostinger API request failed (HTTP '.$response->status().')'.($message !== '' ? ': '.Str::limit($message, 250) : '.'));
         }
         return $body;
+    }
+
+    /** Create a CyberPanel website owner account via the panel REST API (unverified until the server passes Test Connection). */
+    private function provisionCyberpanel(object $server, object $instance, string $email): array
+    {
+        $health = $this->test($server);
+        if (! $health['ok']) throw new RuntimeException('The configured CyberPanel server did not pass its health check.');
+
+        $prefix = strtolower((string) Str::of((string) $instance->domain)->before('.')->replaceMatches('/[^a-z0-9]/', ''));
+        if ($prefix === '' || ! preg_match('/^[a-z]/', $prefix)) $prefix = 'u'.$prefix;
+        $prefix = substr($prefix, 0, 8);
+        $stableSuffix = base_convert((string) hexdec(substr(hash('sha256', $server->id.':'.$instance->tenant_id.':'.$instance->id.':'.$instance->domain), 0, 8)), 10, 36);
+        $username = $prefix.str_pad(substr($stableSuffix, 0, 7), 7, '0', STR_PAD_LEFT);
+        $password = Str::password(28, true, true, true, false);
+        $plan = trim((string) data_get(json_decode((string) $instance->configuration, true) ?: [], 'cpanel_plan', 'default'));
+
+        $result = $this->cyberpanelRequest($server, 'createCPUser', [
+            'username' => $username,
+            'password' => $password,
+            'ownerEmail' => $email,
+            'package' => $plan,
+            'websites' => 0,
+        ]);
+
+        return [
+            'username' => $username,
+            'credential_ciphertext' => Crypt::encryptString(json_encode(['username' => $username, 'password' => $password, 'hostname' => (string) $server->hostname], JSON_UNESCAPED_SLASHES) ?: '{}'),
+            'response' => ['status' => 'success', 'message' => Str::limit((string) ($result['message'] ?? 'CyberPanel account created'), 250)],
+        ];
+    }
+
+    /** Suspend, unsuspend, terminate or rotate the password of a CyberPanel panel user. */
+    private function manageCyberpanel(object $server, object $instance, string $action, ?string $value = null): array
+    {
+        if (! $instance->username || ! preg_match('/^[a-z0-9]{1,32}$/i', (string) $instance->username)) {
+            throw new RuntimeException('The hosting account username is missing or invalid.');
+        }
+        if ($action === 'change_package') {
+            throw new RuntimeException('Package changes are not supported for CyberPanel servers in this adapter.');
+        }
+        $command = match ($action) {
+            'suspend' => 'suspendCPUser',
+            'unsuspend' => 'unsuspendCPUser',
+            'terminate' => 'deleteCPUser',
+            'change_password' => 'changeCPUserPassword',
+            default => throw new RuntimeException('Unsupported CyberPanel account action.'),
+        };
+        $params = ['username' => (string) $instance->username];
+        $password = null;
+        if ($action === 'change_password') {
+            $password = Str::password(28, true, true, true, false);
+            $params['newPass'] = $password;
+        }
+
+        $result = $this->cyberpanelRequest($server, $command, $params);
+
+        return [
+            'action' => $action,
+            'credential_ciphertext' => $password === null ? null : Crypt::encryptString(json_encode([
+                'username' => (string) $instance->username, 'password' => $password,
+                'hostname' => (string) $server->hostname,
+            ], JSON_UNESCAPED_SLASHES) ?: '{}'),
+            'message' => Str::limit((string) ($result['message'] ?? 'CyberPanel action completed'), 250),
+        ];
+    }
+
+    /**
+     * POST a function to the CyberPanel REST API (https://host:8090/api/{function}).
+     * The panel admin password travels in `adminPass` on every call.
+     *
+     * @param array<string,mixed> $params
+     * @return array{data: array<string, mixed>, message: string}
+     */
+    private function cyberpanelRequest(object $server, string $function, array $params): array
+    {
+        if (! preg_match('/^[a-zA-Z][a-zA-Z0-9_]{0,60}$/', $function)) {
+            throw new RuntimeException('Invalid CyberPanel API function name.');
+        }
+        $credentials = $this->credentials((string) $server->credentials);
+        $adminPass = trim((string) ($credentials['api_token'] ?? ''));
+        if ($adminPass === '') throw new RuntimeException('The CyberPanel admin password is required in the server API token field.');
+        try {
+            $response = Http::acceptJson()->asJson()->withoutRedirecting()->connectTimeout(5)->timeout(30)
+                ->post($this->baseUrl($server).'/api/'.$function, array_merge($params, ['adminPass' => $adminPass]));
+        } catch (Throwable) {
+            throw new RuntimeException('CyberPanel API request failed; verify HTTPS, port reachability and the panel version.');
+        }
+        $body = $response->json();
+        if (! $response->successful() || ! is_array($body)) {
+            throw new RuntimeException('CyberPanel returned an invalid response (HTTP '.$response->status().').');
+        }
+        $status = (int) ($body['status'] ?? 0);
+        $error = trim((string) ($body['errorMessage'] ?? ''));
+        if ($error === '') $error = trim((string) data_get($body, 'data.error', ''));
+        if ($status !== 1 || $error !== '') {
+            $message = $error !== '' ? $error : 'HTTP '.$response->status();
+            throw new RuntimeException(Str::limit('CyberPanel '.$function.' failed: '.$message, 300));
+        }
+
+        return [
+            'data' => is_array($body['data'] ?? null) ? $body['data'] : (is_array($body['result'] ?? null) ? $body['result'] : []),
+            'message' => Str::limit((string) ($error === '' ? 'CyberPanel '.$function.' completed.' : $error), 250),
+        ];
     }
 
     private function provisionCustomApi(object $server, object $instance, string $email): array
@@ -579,6 +703,12 @@ class HostingProvisioner
             throw new RuntimeException('Server hostname must be a plain host name or IP address.');
         }
         $settings = json_decode((string) $server->settings, true) ?: [];
+        if ($server->module === 'cyberpanel') {
+            $port = (int) ($settings['whm_port'] ?? 8090);
+            if (! in_array($port, [8090, 8091], true)) $port = 8090;
+
+            return 'https://'.$host.':'.$port;
+        }
         $port = (int) ($settings['whm_port'] ?? 2087);
         if (! in_array($port, [2087, 2086], true)) $port = 2087;
         return 'https://'.$host.':'.$port;

@@ -154,8 +154,8 @@ class RemitovaCatalogController extends Controller
                     $query->whereNull('tenant_id');
                     if ($tenantId) $query->orWhere('tenant_id', $tenantId);
                 })->first();
-            if (! $server || ! in_array($server->module, ['manual', 'cpanel', 'custom_api', 'hostinger'], true)
-                || (in_array($server->module, ['cpanel', 'hostinger'], true) && $data['package_type'] !== 'hosting')) {
+            if (! $server || ! in_array($server->module, ['manual', 'cpanel', 'custom_api', 'hostinger', 'cyberpanel'], true)
+                || (in_array($server->module, ['cpanel', 'hostinger', 'cyberpanel'], true) && $data['package_type'] !== 'hosting')) {
                 throw ValidationException::withMessages(['hosting_server_id' => 'Choose an active compatible server. WHM/cPanel accounts are available for shared hosting products; reseller, VPS and dedicated plans require a compatible custom API or manual setup.']);
             }
             if (! empty($data['provisioning_plan'])) {

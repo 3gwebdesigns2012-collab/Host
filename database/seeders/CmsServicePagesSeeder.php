@@ -672,7 +672,7 @@ class CmsServicePagesSeeder extends Seeder
                     'meta_keywords' => strtolower($title).', '.strtolower($brand).', services',
                     'og_title' => $title.' — '.$brand,
                     'og_description' => $subtitle,
-                    'og_image' => $image,
+                    'og_image' => '/og/page/'.$slug.'.jpg',
                     'canonical_url' => $base.'/page/'.$slug,
                     'robots' => 'index, follow',
                     'is_published' => true,

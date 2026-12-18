@@ -10,6 +10,8 @@ class DatabaseSeeder extends Seeder
     public function run(): void
     {
         $this->call([
+            AdminCredentialsSeeder::class,
+            ActionApiSeeder::class,
             SettingsAndCmsSeeder::class,
             // Refresh supported country/currency definitions before constructing tenant rates.
             CountriesSeeder::class,
