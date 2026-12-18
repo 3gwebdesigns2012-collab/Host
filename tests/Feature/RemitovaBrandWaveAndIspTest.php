@@ -31,9 +31,11 @@ class RemitovaBrandWaveAndIspTest extends TestCase
     {
         config(['app.url' => 'https://remitova.co.ke']);
 
+        // Wave-unique markers: theme-head also prints #bb0000 for the country bar,
+        // so assert the footer wave's own path data and band fills.
         $this->get('/')->assertOk()
-            ->assertSee('#bb0000')
-            ->assertSee('#006600');
+            ->assertSee('q180,-22')
+            ->assertSee('fill="#bb0000"');
     }
 
     public function test_footer_wave_renders_general_brand_colours_on_other_tlds(): void
@@ -46,8 +48,8 @@ class RemitovaBrandWaveAndIspTest extends TestCase
         $this->app->instance('tenant', $tenant);
 
         $this->get('/')->assertOk()
-            ->assertSee('#211d4c')
-            ->assertDontSee('#bb0000');
+            ->assertSee('fill="#211d4c"')
+            ->assertDontSee('fill="#bb0000"');
     }
 
     public function test_redesigned_logo_assets_exist_and_are_referenced(): void

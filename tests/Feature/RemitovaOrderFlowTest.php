@@ -162,7 +162,13 @@ class RemitovaOrderFlowTest extends TestCase
         $fulfillment = DB::table('remitova_order_fulfillments')
             ->where('order_id', $orderId)->where('type', 'hosting_provision')->first();
         $this->assertNotNull($fulfillment);
-        $this->assertSame('queued', $fulfillment->status);
+        // In the sync-queue test environment the afterCommit job runs immediately; with no
+        // API-mapped provider package it correctly completes as a manual-queue deferral.
+        $this->assertSame('completed', $fulfillment->status);
+        $this->assertSame(
+            'deferred_manual_queue',
+            json_decode((string) $fulfillment->result, true)['outcome'] ?? null
+        );
 
         // Enqueue is idempotent: a second begin reuses the same ledger row.
         $again = FulfillmentService::begin($orderId, 'hosting_provision', 'HostingProvisioner');
