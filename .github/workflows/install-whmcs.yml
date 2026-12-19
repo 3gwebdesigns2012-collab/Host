@@ -1,0 +1,322 @@
+name: Install WHMCS on the live site (web wizard)
+
+# One-shot Phase-1 install (WHMCS-INTEGRATION.md §7): walks the WHMCS web
+# installer at the root-based /billing-setup entry with the SAME database
+# Laravel uses. No SSH on Hostinger, so the browser wizard is the automation
+# surface. Every step's form fields and outcome land in the step SUMMARY
+# (job logs are often unfetchable). Self-protecting: fails fast with a clear
+# annotation when the installer entry is not deployed/reachable yet.
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'install = walk the wizard; recon = fetch entry page only'
+        required: true
+        default: 'install'
+        type: choice
+        options: [install, recon]
+      admin_password:
+        description: 'WHMCS admin password to provision (falls back to the WHMCS_ADMIN_PASSWORD repo variable)'
+        required: false
+        type: string
+
+# Same serialization group as ci-deploy/import — exactly ONE FTP job at a time.
+concurrency:
+  group: hostinger-ftp-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: Walk WHMCS installer
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Install tooling
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp >/dev/null
+
+      - name: Read database credentials from the server .env (FTP)
+        env:
+          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST || secrets.HOSTINGER_FTP_HOSTNAME || vars.HOSTINGER_FTP_HOSTNAME || secrets.HOSTINGER_FTP_SERVER || secrets.HOSTINGER_FTP_IP }}
+          HOSTINGER_FTP_USER: ${{ secrets.HOSTINGER_FTP_USER || vars.HOSTINGER_FTP_USER || secrets.HOSTINGER_FTP_USERNAME || vars.HOSTINGER_FTP_USERNAME }}
+          HOSTINGER_FTP_PASSWORD: ${{ vars.HOSTINGER_FTP_PASSWORD || secrets.HOSTINGER_FTP_PASSWORD || secrets.HOSTINGER_FTP_PASS || vars.HOSTINGER_FTP_PASS }}
+          HOSTINGER_FTP_PORT: ${{ secrets.HOSTINGER_FTP_PORT || vars.HOSTINGER_FTP_PORT || secrets.HOSTINGER_PORT || vars.HOSTINGER_PORT }}
+          HOSTINGER_APP_PATH: ${{ vars.HOSTINGER_APP_PATH || secrets.HOSTINGER_APP_PATH || secrets.HOSTINGER_FTP_APP_PATH || vars.HOSTINGER_FTP_APP_PATH }}
+        run: |
+          set -uo pipefail
+          SUMMARY="${GITHUB_STEP_SUMMARY}"
+          if [ -z "${HOSTINGER_FTP_HOST:-}" ] || [ -z "${HOSTINGER_FTP_USER:-}" ] || [ -z "${HOSTINGER_FTP_PASSWORD:-}" ]; then
+            echo "::error::FTP credentials not found (secrets/vars)."
+            exit 1
+          fi
+          export LFTP_PASSWORD="$(printf '%s' "${HOSTINGER_FTP_PASSWORD}" | tr -d '\\r\\n')"
+          FTP_PORT="$(printf '%s' "${HOSTINGER_FTP_PORT:-21}" | tr -d '[:space:]')"
+          [ -z "${FTP_PORT}" ] && FTP_PORT=21
+          # Locate the app dir exactly like ci-deploy does (probe candidates).
+          CANDS="${HOSTINGER_APP_PATH:-} /home/*/public_html /home/*/domains/*/public_html public_html /public_html"
+          APP_DIR=""
+          for cand in ${CANDS}; do
+            [ -z "$cand" ] && continue
+            if lftp --env-password -u "${HOSTINGER_FTP_USER}" -p "${FTP_PORT}" "${HOSTINGER_FTP_HOST}" <<EOF 2>/dev/null | grep -qx "OK"
+          set cmd:fail-exit false
+          set ftp:ssl-allow true
+          set ftp:ssl-force false
+          set ssl:verify-certificate no
+          set ftp:passive-mode true
+          cd '${cand}' && get .env -o /tmp/live.env && echo OK
+          quit
+          EOF
+            then APP_DIR="$cand"; break; fi
+          done
+          if [ -z "${APP_DIR}" ] || [ ! -s /tmp/live.env ]; then
+            echo "::error::Could not fetch .env over FTP (app dir probe failed)."
+            exit 1
+          fi
+          db() { grep -E "^$1=" /tmp/live.env | tail -1 | cut -d= -f2- | tr -d '"' | tr -d "'" | tr -d '\r\n'; }
+          {
+            echo "### WHMCS install — fetched .env"
+            echo "- app dir: \`${APP_DIR}\`"
+            echo "- DB_HOST=\`$(db DB_HOST)\` DB_DATABASE=\`$(db DB_DATABASE)\`"
+          } >> "${SUMMARY}"
+          # Expose to later steps via GITHUB_ENV (password masked, never printed).
+          echo "DB_HOST=$(db DB_HOST)" >> "$GITHUB_ENV"
+          echo "DB_DATABASE=$(db DB_DATABASE)" >> "$GITHUB_ENV"
+          echo "DB_USERNAME=$(db DB_USERNAME)" >> "$GITHUB_ENV"
+          echo "DB_PASSWORD=$(db DB_PASSWORD)" >> "$GITHUB_ENV"
+          echo "::add-mask::$(db DB_PASSWORD)"
+
+      - name: Walk the installer
+        env:
+          SITE_URL: ${{ vars.SITE_URL || vars.APP_URL || 'https://remitova.co.ke' }}
+          WHMCS_ADMIN_USERNAME: ${{ vars.WHMCS_ADMIN_USERNAME || 'remitova' }}
+          WHMCS_ADMIN_PASSWORD: ${{ inputs.admin_password || vars.WHMCS_ADMIN_PASSWORD || '' }}
+          WHMCS_ADMIN_EMAIL: ${{ vars.WHMCS_ADMIN_EMAIL || 'admin@remitova.co.ke' }}
+          WHMCS_LICENSE_KEY: ${{ vars.WHMCS_LICENSE_KEY || '' }}
+          MODE: ${{ inputs.mode }}
+        run: |
+          set -uo pipefail
+          SUMMARY="${GITHUB_STEP_SUMMARY}"
+          BASE="${SITE_URL%/}/billing-setup"
+          JAR=/tmp/wiz.jar
+          rm -f "$JAR"
+          {
+            echo "### WHMCS install wizard (\`$MODE\`)"
+            echo "- entry: \`$BASE\`"
+          } >> "$SUMMARY"
+
+          # Reachability guard: the /billing-setup mount ships with the latest
+          # .htaccess deploy. 403/404 here = deploy not landed yet.
+          CODE=$(curl -sS -o /tmp/page.html -w '%{http_code}' -L -c "$JAR" -b "$JAR" --max-time 60 "$BASE" || echo 000)
+          if [ "$CODE" != "200" ]; then
+            echo "::error::Installer entry returned HTTP ${CODE} — is the latest .htaccess deployed (billing-setup mount)?"
+            { echo "- **entry HTTP ${CODE}** — deploy the .htaccess mount first, then re-run." >> "$SUMMARY"; }
+            exit 1
+          fi
+          echo "- entry HTTP 200 ✓" >> "$SUMMARY"
+
+          if [ "$MODE" = "recon" ]; then
+            {
+              echo "<details><summary>Entry page HTML</summary>"
+              echo ""
+              echo '```html'
+              head -c 600000 /tmp/page.html
+              echo ''
+              echo '```'
+              echo "</details>"
+            } >> "$SUMMARY"
+            exit 0
+          fi
+
+          if [ -z "${WHMCS_ADMIN_PASSWORD}" ]; then
+            echo "::error::Set the repository variable WHMCS_ADMIN_PASSWORD first (Settings > Secrets and variables > Actions > Variables)."
+            exit 1
+          fi
+          echo "::add-mask::${WHMCS_ADMIN_PASSWORD}"
+
+          python3 - <<'PYEOF' >> "$SUMMARY"
+          import os, re, json, urllib.parse, urllib.request, http.cookiejar
+
+          SITE = os.environ["SITE_URL"].rstrip("/")
+          ENTRY = SITE + "/billing-setup"
+          JAR = http.cookiejar.CookieJar()
+          OPENER = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(JAR))
+          OPENER.addheaders = [("User-Agent", "Remitova-Install/1.0")]
+
+          def fetch(url, data=None):
+              if data is not None:
+                  data = urllib.parse.urlencode(data, doseq=True).encode()
+              with OPENER.open(url, data=data, timeout=90) as r:
+                  return r.geturl(), r.read().decode("utf-8", "replace")
+
+          FILL = {}
+          FILL["db_hostname"] = os.environ.get("DB_HOST", "localhost")
+          FILL["db_host"] = os.environ.get("DB_HOST", "localhost")
+          FILL["db_username"] = os.environ.get("DB_USERNAME", "")
+          FILL["db_user"] = os.environ.get("DB_USERNAME", "")
+          FILL["db_password"] = os.environ.get("DB_PASSWORD", "")
+          FILL["db_name"] = os.environ.get("DB_DATABASE", "")
+          FILL["dbname"] = os.environ.get("DB_DATABASE", "")
+          FILL["admin_username"] = os.environ.get("WHMCS_ADMIN_USERNAME", "remitova")
+          FILL["admin_password"] = os.environ["WHMCS_ADMIN_PASSWORD"]
+          FILL["admin_password2"] = os.environ["WHMCS_ADMIN_PASSWORD"]
+          FILL["admin_email"] = os.environ.get("WHMCS_ADMIN_EMAIL", "admin@remitova.co.ke")
+          FILL["admin_firstname"] = "Remitova"
+          FILL["admin_lastname"] = "Billing"
+          FILL["firstname"] = "Remitova"
+          FILL["lastname"] = "Billing"
+          FILL["email"] = os.environ.get("WHMCS_ADMIN_EMAIL", "admin@remitova.co.ke")
+          FILL["license_key"] = os.environ.get("WHMCS_LICENSE_KEY", "")
+          FILL["license"] = os.environ.get("WHMCS_LICENSE_KEY", "")
+          FILL["systemurl"] = SITE
+          FILL["url"] = SITE
+          FILL["companyname"] = "Remitova"
+          CHECKBOX = {"accept", "agree", "agreement", "iagree", "acceptlicense", "agree_to_terms"}
+
+          def parse_form(html):
+              m = re.search(r"<form[^>]*>(.*?)</form>", html, re.S | re.I)
+              if not m:
+                  return None, []
+              tag = m.group(0)
+              action = re.search(r'action=["\']([^"\']*)["\']', tag, re.I)
+              action = action.group(1) if action else ""
+              fields = []
+              # <select> blocks: take the selected option (or the first one).
+              for sm in re.finditer(r"<select\b([^>]*)>(.*?)</select>", tag, re.S | re.I):
+                  attrs, block = sm.group(1), sm.group(2)
+                  name = re.search(r'name=["\']([^"\']+)["\']', attrs, re.I)
+                  if not name:
+                      continue
+                  opts = re.findall(r"<option\b([^>]*)>(.*?)</option>", block, re.S | re.I)
+                  chosen, first = None, None
+                  for oattrs, otext in opts:
+                      ov = re.search(r'value=["\']([^"\']*)["\']', oattrs, re.I)
+                      ov = ov.group(1) if ov else re.sub(r"<[^>]+>", "", otext).strip()
+                      if first is None:
+                          first = ov
+                      if "selected" in oattrs.lower():
+                          chosen = ov
+                  fields.append({"name": name.group(1), "type": "select",
+                                 "value": chosen if chosen is not None else (first or ""),
+                                 "selected": True, "tag": "select"})
+              for im in re.finditer(r"<(input|textarea)\b[^>]*>", tag, re.I):
+                  t = im.group(0)
+                  name = re.search(r'name=["\']([^"\']+)["\']', t, re.I)
+                  if not name:
+                      continue
+                  n = name.group(1)
+                  typ = re.search(r'type=["\']([^"\']+)["\']', t, re.I)
+                  typ = (typ.group(1).lower() if typ else ("textarea" if im.group(1).lower() == "textarea" else ""))
+                  val = re.search(r'value=["\']([^"\']*)["\']', t, re.I)
+                  val = val.group(1) if val else ""
+                  fields.append({"name": n, "type": typ, "value": val, "selected": "checked" in t.lower(),
+                                "tag": im.group(1).lower()})
+              return action, fields
+
+          def submit(url, action, fields, step_html):
+              data = []
+              names = set()
+              for f in fields:
+                  n = f["name"]
+                  if n in names:
+                      continue
+                  names.add(n)
+                  if f["tag"] == "textarea":
+                      data.append((n, ""))
+                      continue
+                  if f["type"] in ("checkbox", "radio"):
+                      low = n.lower()
+                      if f["type"] == "checkbox" and (low in CHECKBOX or any(k in low for k in ("agree", "accept"))):
+                          data.append((n, f["value"] or "on"))
+                      elif f["type"] == "radio":
+                          if f["selected"] or f["value"]:
+                              data.append((n, f["value"] or "on"))
+                      continue
+                  if f["type"] == "submit" or f["type"] == "button":
+                      # keep named submit buttons (some wizards key off them)
+                      if f["value"]:
+                          data.append((n, f["value"]))
+                      continue
+                  if f["type"] == "hidden":
+                      data.append((n, f["value"]))
+                      continue
+                  if n in FILL:
+                      data.append((n, FILL[n]))
+                  elif n.lower() in FILL:
+                      data.append((n, FILL[n.lower()]))
+                  elif f["type"] == "select":
+                      data.append((n, f["value"]))  # keep default selection
+                  else:
+                      data.append((n, f["value"]))
+              # include submit input value when present
+              target = urllib.parse.urljoin(url, action) if action else url
+              return target, data
+
+          url, html = fetch(ENTRY)
+          log = []
+          for step in range(1, 10):
+              title = re.search(r"<title>(.*?)</title>", html, re.S | re.I)
+              title = re.sub(r"\s+", " ", title.group(1)).strip() if title else "?"
+              action, fields = parse_form(html)
+              fnames = [f["name"] for f in fields] if fields else []
+              log.append(f"**step {step}** — {title}\n  - form action: `{action or '(same page)'}`\n  - fields: `{', '.join(fnames[:40]) or 'none'}`")
+              if not fields:
+                  log.append("  - no form → wizard finished or rendered a status page.")
+                  break
+              target, data = submit(url, action, fields, html)
+              # Relative actions resolve against the REAL installer directory
+              # (/whmcs/install/) — reachable via the temporary deny exception —
+              # because urljoin against /billing-setup would climb to the root.
+              if action and not action.startswith(("/", "http://", "https://")):
+                  target = urllib.parse.urljoin(SITE + "/whmcs/install/", action)
+              before = url
+              url, html = fetch(target, data)
+              if url == before and step > 1 and "install" not in url:
+                  log.append("  - URL unchanged; stopping to avoid a loop.")
+                  break
+          else:
+              log.append("  - stopped after 10 steps (safety).")
+
+          # Outcome heuristics
+          low = html.lower()
+          ok = any(k in low for k in ("installation complete", "installation successful", "successfully installed", "login to whmcs"))
+          err = ""
+          em = re.search(r"(class=[\"'][^\"']*error[^\"']*[\"'][^>]*>(.*?)</)", html, re.S | re.I)
+          if em:
+              err = re.sub(r"<[^>]+>", "", em.group(2))[:300]
+          elif "error" in low and not ok:
+              em2 = re.search(r"(.{0,120}error.{0,200})", re.sub(r"<[^>]+>", " ", html), re.I)
+              err = em2.group(1)[:300] if em2 else "contains 'error' text"
+
+          print("\n".join(log))
+          print()
+          if ok:
+              print("✅ **Wizard reports success.**")
+          else:
+              print(f"⚠️ **No explicit success marker.** {('Last error: ' + err) if err else ''}")
+          print()
+          print("<details><summary>Final page excerpt</summary>")
+          print()
+          print("```html")
+          print(re.sub(r"\s+", " ", html)[:40000])
+          print("```")
+          print("</details>")
+          PYEOF
+
+      - name: Verify post-install reachability
+        if: inputs.mode == 'install'
+        env:
+          SITE_URL: ${{ vars.SITE_URL || vars.APP_URL || 'https://remitova.co.ke' }}
+        run: |
+          set -uo pipefail
+          SUMMARY="${GITHUB_STEP_SUMMARY}"
+          for probe in "/" "/clientarea.php" "/cart.php"; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -L --max-time 45 "${SITE_URL}${probe}" || echo 000)
+            echo "- \`${probe}\` → HTTP ${code}" >> "$SUMMARY"
+          done
+          # configuration.php must exist on the server now (written by installer)
+          echo "- wizard entry now:" >> "$SUMMARY"
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -L --max-time 45 "${SITE_URL}/billing-setup" || echo 000)
+          echo "  - \`/billing-setup\` → HTTP ${code} (expect 404/403 once install/ is removed)" >> "$SUMMARY"
