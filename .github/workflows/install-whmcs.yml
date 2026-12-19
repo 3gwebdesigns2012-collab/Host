@@ -35,6 +35,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
+      - name: Preflight — installer reachable, ionCube + PHP ready
+        env:
+          SITE_URL: ${{ vars.SITE_URL || vars.APP_URL || 'https://remitova.co.ke' }}
+        run: |
+          set -uo pipefail
+          body=$(curl -sS -L --max-time 60 "${SITE_URL%/}/billing-setup" || true)
+          if echo "$body" | grep -qi "ionCube Loader for PHP needs to be installed"; then
+            echo "::error::BLOCKER: ionCube Loader is not enabled on the Hostinger server. Enable it in hPanel (Website → Advanced/PHP Configuration → Extensions → ionCube Loader), then re-run this workflow."
+            exit 1
+          fi
+          if echo "$body" | grep -qiE "requires PHP [0-9]|PHP version .* (too low|not supported)|unsupported PHP"; then
+            echo "::error::WHMCS installer rejected the server PHP version: $(echo "$body" | grep -ioE "requires PHP [0-9.]+[^<]{0,80}" | head -1)"
+            exit 1
+          fi
+          if ! echo "$body" | grep -qiE "<form|step=|license|database"; then
+            echo "::warning::Installer entry returned neither an ionCube error nor a recognizable wizard form — dumping excerpt."
+            echo "$body" | head -c 1500 | sed 's/^/::notice::PREVIEW: /'
+          fi
+          echo "::notice::Preflight OK — installer entry is serving (ionCube loaded)."
+
       - name: Install tooling
         run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp >/dev/null
 
@@ -303,6 +323,18 @@ jobs:
           print(re.sub(r"\s+", " ", html)[:40000])
           print("```")
           print("</details>")
+
+          # API-readable outcome (step summaries are not fetchable by the
+          # agent; annotations are). Single-line, size-capped.
+          flat = " || ".join(log)
+          outcome = "SUCCESS" if ok else ("FAILED" if err else "NO-MARKER")
+          notice = f"WHMCS INSTALL {outcome} :: {flat}"
+          if err:
+              notice += f" :: error={err}"
+          print("::notice::" + notice[:6000])
+          if not ok and err:
+              print("::error::WHMCS install did not complete: " + err[:400])
+              raise SystemExit(1)
           PYEOF
 
       - name: Verify post-install reachability
@@ -312,11 +344,22 @@ jobs:
         run: |
           set -uo pipefail
           SUMMARY="${GITHUB_STEP_SUMMARY}"
+          OUT=""
           for probe in "/" "/clientarea.php" "/cart.php"; do
             code=$(curl -sS -o /dev/null -w '%{http_code}' -L --max-time 45 "${SITE_URL}${probe}" || echo 000)
             echo "- \`${probe}\` → HTTP ${code}" >> "$SUMMARY"
+            OUT="${OUT} ${probe}=${code}"
           done
           # configuration.php must exist on the server now (written by installer)
-          echo "- wizard entry now:" >> "$SUMMARY"
           code=$(curl -sS -o /dev/null -w '%{http_code}' -L --max-time 45 "${SITE_URL}/billing-setup" || echo 000)
           echo "  - \`/billing-setup\` → HTTP ${code} (expect 404/403 once install/ is removed)" >> "$SUMMARY"
+          # ionCube page would be 200 with the loader message — detect it
+          body=$(curl -sS -L --max-time 45 "${SITE_URL}/clientarea.php" || true)
+          if echo "$body" | grep -qi "ionCube Loader"; then
+            echo "::error::WHMCS pages still report missing ionCube Loader."
+            exit 1
+          fi
+          if echo "$body" | grep -qiE "configuration\.php|not installed|install"; then
+            OUT="${OUT} clientarea=PRE-INSTALL-PAGE"
+          fi
+          echo "::notice::Post-install probes:${OUT}"
