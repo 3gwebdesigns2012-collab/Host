@@ -133,6 +133,10 @@ ServerSignature Off
     # and deny the installer subtree itself once install/ is removed.
     RewriteCond %{THE_REQUEST} \s/whmcs[/\s?] [NC]
     RewriteCond %{THE_REQUEST} !\s/whmcs/install [NC]
+    RewriteCond %{THE_REQUEST} !\s/whmcs/index\.php [NC]
+    RewriteCond %{THE_REQUEST} !\s/whmcs/assets/ [NC]
+    RewriteCond %{THE_REQUEST} !\s/whmcs/templates/ [NC]
+    RewriteCond %{THE_REQUEST} !\s/whmcs/modules/ [NC]
     RewriteRule ^ - [F,L]
     RewriteCond %{THE_REQUEST} \s/whmcs/install [NC]
     RewriteCond %{DOCUMENT_ROOT}/whmcs/install/install.php !-f
