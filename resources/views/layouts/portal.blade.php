@@ -48,7 +48,7 @@
     $profileRoute = 'account.profile';
     $portalBadgeLabel = 'Remitova Client Workspace';
     $portalDotColor = 'bg-emerald-400';
-    $whmcsBillingNav = config('whmcs.sso_entry') !== '' ? [
+    $whmcsBillingNav = config('whmcs.enabled', false) ? [
         ['account.whmcs', 'account.whmcs', '💳 Hosting & domains billing'],
     ] : [];
     $portalGroups = [

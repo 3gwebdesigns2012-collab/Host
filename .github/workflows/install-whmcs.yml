@@ -101,6 +101,7 @@ jobs:
             echo "- app dir: \`${APP_DIR}\`"
             echo "- DB_HOST=\`$(db DB_HOST)\` DB_DATABASE=\`$(db DB_DATABASE)\`"
           } >> "${SUMMARY}"
+          echo "APP_DIR=${APP_DIR}" >> "$GITHUB_ENV"
           # Expose to later steps via GITHUB_ENV (password masked, never printed).
           echo "DB_HOST=$(db DB_HOST)" >> "$GITHUB_ENV"
           echo "DB_DATABASE=$(db DB_DATABASE)" >> "$GITHUB_ENV"
@@ -336,6 +337,69 @@ jobs:
               print("::error::WHMCS install did not complete: " + err[:400])
               raise SystemExit(1)
           PYEOF
+
+      - name: Activate Remitova templates (one-shot, self-deleting)
+        if: inputs.mode == 'install'
+        env:
+          SITE_URL: ${{ vars.SITE_URL || vars.APP_URL || 'https://remitova.co.ke' }}
+          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST || secrets.HOSTINGER_FTP_HOSTNAME || vars.HOSTINGER_FTP_HOSTNAME || secrets.HOSTINGER_FTP_SERVER || secrets.HOSTINGER_FTP_IP }}
+          HOSTINGER_FTP_USER: ${{ secrets.HOSTINGER_FTP_USER || vars.HOSTINGER_FTP_USER || secrets.HOSTINGER_FTP_USERNAME || vars.HOSTINGER_FTP_USERNAME }}
+          HOSTINGER_FTP_PASSWORD: ${{ vars.HOSTINGER_FTP_PASSWORD || secrets.HOSTINGER_FTP_PASSWORD || secrets.HOSTINGER_FTP_PASS || vars.HOSTINGER_FTP_PASS }}
+          HOSTINGER_FTP_PORT: ${{ secrets.HOSTINGER_FTP_PORT || vars.HOSTINGER_FTP_PORT || secrets.HOSTINGER_PORT || vars.HOSTINGER_PORT }}
+        run: |
+          set -uo pipefail
+          SUMMARY="${GITHUB_STEP_SUMMARY}"
+          if [ -z "${APP_DIR:-}" ] || [ -z "${HOSTINGER_FTP_PASSWORD:-}" ]; then
+            echo "::error::APP_DIR/FTP password missing — cannot activate templates."
+            exit 1
+          fi
+          export LFTP_PASSWORD="$(printf '%s' "${HOSTINGER_FTP_PASSWORD}" | tr -d '\\r\\n')"
+          FTP_PORT="$(printf '%s' "${HOSTINGER_FTP_PORT:-21}" | tr -d '[:space:]')"
+          [ -z "${FTP_PORT}" ] && FTP_PORT=21
+          TOKEN="$(openssl rand -hex 16)"
+          RNAME="rv-setup-$(openssl rand -hex 6).php"
+          cat > "/tmp/${RNAME}" <<RPHEOF
+          <?php
+          // Remitova one-shot post-install activator (self-deleting).
+          if (!hash_equals('${TOKEN}', (string) (\$_GET['t'] ?? ''))) { http_response_code(403); exit('FORBIDDEN'); }
+          if (!is_file(__DIR__ . '/configuration.php')) { echo 'NOCONFIG'; exit; }
+          require __DIR__ . '/configuration.php';
+          try {
+              \$pdo = new PDO('mysql:host=' . \$db_host . ';dbname=' . \$db_name, \$db_username, \$db_password, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+              \$pdo->exec("UPDATE tblconfiguration SET value='remitova' WHERE setting='Template'");
+              \$pdo->exec("UPDATE tblconfiguration SET value='remitova' WHERE setting='OrderFormTemplate'");
+              echo 'OK';
+          } catch (Throwable \$e) { echo 'ERR:' . \$e->getMessage(); }
+          @unlink(__FILE__);
+          RPHEOF
+          lftp --env-password -u "${HOSTINGER_FTP_USER}" -p "${FTP_PORT}" "${HOSTINGER_FTP_HOST}" <<LFTPEOF
+          set cmd:fail-exit false
+          set ftp:ssl-allow true
+          set ftp:ssl-force false
+          set ssl:verify-certificate no
+          set ftp:passive-mode true
+          cd '${APP_DIR}/whmcs/install'
+          put '/tmp/${RNAME}' '${RNAME}'
+          quit
+          LFTPEOF
+          RESP=$(curl -sS -L --max-time 60 "${SITE_URL%/}/whmcs/install/${RNAME}?t=${TOKEN}" || true)
+          # The script deletes itself; belt-and-braces remove if it did not.
+          lftp --env-password -u "${HOSTINGER_FTP_USER}" -p "${FTP_PORT}" "${HOSTINGER_FTP_HOST}" <<LFTPCLEAN 2>/dev/null || true
+          set cmd:fail-exit false
+          set ftp:ssl-allow true
+          set ssl:verify-certificate no
+          set ftp:passive-mode true
+          cd '${APP_DIR}/whmcs/install'
+          rm -f '${RNAME}'
+          quit
+          LFTPCLEAN
+          case "$RESP" in
+            *OK*) echo "::notice::Templates activated: Template=remitova OrderFormTemplate=remitova" ;;
+            *NOCONFIG*) echo "::notice::Template activation skipped — configuration.php absent (install did not complete)." ;;
+            *ERR:*) echo "::error::Template activation failed: $(echo "$RESP" | head -c 300)" ;;
+            *) echo "::warning::Template activation got an unexpected response: $(echo "$RESP" | head -c 200)" ;;
+          esac
+          rm -f "/tmp/${RNAME}"
 
       - name: Verify post-install reachability
         if: inputs.mode == 'install'
