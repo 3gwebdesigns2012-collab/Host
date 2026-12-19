@@ -686,7 +686,7 @@ jobs:
           fi
           PUSH_OK=""
           for attempt in 1 2 3; do
-            if lftp_exec "mkdir -p '${TARGET_DIR}/vendor/composer' && put '/tmp/pc/platform_check.php' platform_check.php"; then
+            if lftp_exec "put '/tmp/pc/platform_check.php' '${TARGET_DIR%/}/vendor/composer/platform_check.php'"; then
               PUSH_OK=yes
               break
             fi
