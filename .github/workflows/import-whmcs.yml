@@ -1,0 +1,89 @@
+name: Import WHMCS source from server (FTP pull)
+
+# One-shot: pulls the WHMCS application the user uploaded to public_html/whmcs
+# off the Hostinger server, packs it, and publishes it as retrievable Git blobs
+# (split under 100 MiB) so the agent can download the source for template work.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  pull-whmcs:
+    name: Pull WHMCS via FTP and publish blobs
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - name: Install lftp
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp >/dev/null
+
+      - name: Pull WHMCS from Hostinger
+        env:
+          HOSTINGER_SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
+          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST || secrets.HOSTINGER_FTP_HOSTNAME || vars.HOSTINGER_FTP_HOSTNAME || secrets.HOSTINGER_FTP_SERVER || secrets.HOSTINGER_FTP_IP }}
+          HOSTINGER_FTP_USER: ${{ secrets.HOSTINGER_FTP_USER || vars.HOSTINGER_FTP_USER || secrets.HOSTINGER_FTP_USERNAME || vars.HOSTINGER_FTP_USERNAME }}
+          HOSTINGER_FTP_PASSWORD: ${{ vars.HOSTINGER_FTP_PASSWORD || secrets.HOSTINGER_FTP_PASSWORD || secrets.HOSTINGER_FTP_PASS || vars.HOSTINGER_FTP_PASS }}
+          HOSTINGER_FTP_PORT: ${{ secrets.HOSTINGER_FTP_PORT || vars.HOSTINGER_FTP_PORT || secrets.HOSTINGER_PORT || vars.HOSTINGER_PORT }}
+        run: |
+          set -euo pipefail
+          if [ -z "${HOSTINGER_FTP_HOST:-}" ] || [ -z "${HOSTINGER_FTP_USER:-}" ]; then
+            echo "::error::FTP credentials not found in repository secrets/variables."
+            exit 1
+          fi
+          FTP_PORT="$(printf '%s' "${HOSTINGER_FTP_PORT:-21}" | tr -d '[:space:]')"
+          export FTP_HOST HOSTINGER_FTP_USER HOSTINGER_FTP_PASSWORD FTP_PORT
+
+          lftp_probe() {
+            lftp --env-password -u "${HOSTINGER_FTP_USER}" -p "${FTP_PORT}" "${HOSTINGER_FTP_HOST}" <<LFTP_EOF 2>/dev/null
+          set ssl:verify-certificate no
+          set net:timeout 30
+          set net:max-retries 3
+          cls -1 $1
+          LFTP_EOF
+          }
+
+          FOUND=""
+          for CAND in "public_html/whmcs" "whmcs" "/public_html/whmcs" "/whmcs" "domains/remitova.co.ke/public_html/whmcs" "domains/*/public_html/whmcs"; do
+            OUT="$(lftp_probe "${CAND}/clientarea.php" || true)"
+            if printf '%s' "${OUT}" | grep -q "clientarea.php"; then
+              FOUND="${CAND}"
+              break
+            fi
+          done
+          if [ -z "${FOUND}" ]; then
+            echo "::error::Could not locate whmcs/clientarea.php on the server. Top-level listing:"
+            lftp_probe "/" || true
+            exit 1
+          fi
+          echo "Found WHMCS at: /${FOUND}"
+          echo "Found WHMCS at: /\`${FOUND}\`" >> "${GITHUB_STEP_SUMMARY}"
+
+          lftp --env-password -u "${HOSTINGER_FTP_USER}" -p "${FTP_PORT}" "${HOSTINGER_FTP_HOST}" <<LFTP_EOF
+          set ssl:verify-certificate no
+          set net:timeout 30
+          set net:max-retries 3
+          set cmd:fail-exit no
+          mirror --no-perms --no-umask --parallel=4 --overwrite --continue "/${FOUND}" "./whmcs-src"
+          bye
+          LFTP_EOF
+
+          test -f ./whmcs-src/clientarea.php
+          echo "File count: $(find ./whmcs-src -type f | wc -l)"
+
+      - name: Pack and publish as Git blobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tar czf whmcs-src.tar.gz whmcs-src
+          ls -la whmcs-src.tar.gz
+          split -b 50m whmcs-src.tar.gz whmcs-part-
+          for f in whmcs-part-*; do
+            base64 -w0 "${f}" > "${f}.b64"
+            SHA="$(jq -n --rawfile c "${f}.b64" '{content:$c,encoding:"base64"}' | gh api repos/${{ github.repository }}/git/blobs --input - --jq .sha)"
+            echo "${f} ${SHA} $(stat -c%s "${f}") bytes"
+            echo "| \`${f}\` | \`${SHA}\` | $(stat -c%s "${f}") |" >> "${GITHUB_STEP_SUMMARY}"
+            rm -f "${f}.b64"
+          done
+          echo "### WHMCS source blobs" >> "${GITHUB_STEP_SUMMARY}"
