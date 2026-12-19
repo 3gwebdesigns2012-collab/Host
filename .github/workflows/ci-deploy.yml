@@ -331,12 +331,12 @@ jobs:
         run: |
           set -euo pipefail
 
-          FTP_HOST="$(printf '%s' "${HOSTINGER_FTP_HOST}" | tr -d '[:space:]' | sed -E 's#^https?://##; s#/.*$##')"
-          FTP_USER="$(printf '%s' "${HOSTINGER_FTP_USER}" | tr -d '[:space:]' | sed -E 's#^https?://##; s#/.*$##')"
+          FTP_HOST="$(printf '%s' "${HOSTINGER_FTP_HOST}" | tr -d '[:space:]' | sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://##; s#^.*@##; s#/.*$##')"
+          FTP_USER="$(printf '%s' "${HOSTINGER_FTP_USER}" | tr -d '[:space:]' | sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://##; s#@.*$##')"
           FTP_PORT="$(printf '%s' "${HOSTINGER_FTP_PORT:-21}" | tr -d '[:space:]')"
           RAW_PATH="$(printf '%s' "${HOSTINGER_APP_PATH:-public_html}" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s#^/+##; s#/+$##')"
-          ALT_HOST="$(printf '%s' "${VAR_FTP_HOST:-}" | tr -d '[:space:]' | sed -E 's#^https?://##; s#/.*$##')"
-          ALT_USER="$(printf '%s' "${VAR_FTP_USER:-}" | tr -d '[:space:]' | sed -E 's#^https?://##; s#/.*$##')"
+          ALT_HOST="$(printf '%s' "${VAR_FTP_HOST:-}" | tr -d '[:space:]' | sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://##; s#^.*@##; s#/.*$##')"
+          ALT_USER="$(printf '%s' "${VAR_FTP_USER:-}" | tr -d '[:space:]' | sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://##; s#@.*$##')"
           ALT_PORT="$(printf '%s' "${VAR_FTP_PORT:-}" | tr -d '[:space:]')"
           ALT_PATH="$(printf '%s' "${VAR_APP_PATH:-}" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s#^/+##; s#/+$##')"
           CLEAN_PASS="$(printf '%s' "${HOSTINGER_FTP_PASSWORD}" | tr -d '\r\n')"
