@@ -342,7 +342,9 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          trap 'rc=$?; echo "::error::FTP deploy died (exit ${rc}) at line ${LINENO}: ${BASH_COMMAND}"' ERR
+          # Annotate silent set -e deaths — but only while errexit is active:
+          # under `set +e` failures are tolerated by design (per-file mirrors).
+          trap 'rc=$?; case $- in *e*) echo "::error::FTP deploy died (exit ${rc}) at line ${LINENO}: ${BASH_COMMAND}";; esac' ERR
 
           FTP_HOST="$(printf '%s' "${HOSTINGER_FTP_HOST}" | tr -d '[:space:]' | sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://##; s#^.*@##; s#/.*$##')"
           FTP_USER="$(printf '%s' "${HOSTINGER_FTP_USER}" | tr -d '[:space:]' | sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://##; s#@.*$##')"
@@ -586,7 +588,9 @@ jobs:
           fi
 
           echo "Uploading the ISP sub-application's isolated production autoloader..."
-          lftp_exec "mkdir -p '${TARGET_DIR}/modules/isp-platform/vendor'"
+          # mkdir is redundant (mirror creates target dirs) and can trip on a
+          # transient second-connection rejection — never fail the deploy for it.
+          lftp_exec "mkdir -p '${TARGET_DIR}/modules/isp-platform/vendor'" || echo "::warning::ISP vendor mkdir skipped (transient FTP error); mirror will create it."
           set +e
           lftp_exec "mirror -R --no-perms --no-umask --parallel=3 --overwrite --continue '${STAGE_DIR}/modules/isp-platform/vendor' '${TARGET_DIR}/modules/isp-platform/vendor'" 2>&1 | tee /tmp/ftp_mirror_isp.log
           ISP_RC=${PIPESTATUS[0]}
@@ -613,6 +617,9 @@ jobs:
           mrm storage/framework/views/*.php
           quit
           LFTP_CLEAR
+          if [ $? -ne 0 ]; then
+            echo "::warning::Cache-clear over FTP failed (transient); caches will refresh on next ping."
+          fi
 
           rm -rf "${STAGE_DIR}"
           echo "::notice::Hostinger FTP deploy succeeded (SSL=${SSL_MODE})."
