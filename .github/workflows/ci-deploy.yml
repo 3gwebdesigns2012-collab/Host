@@ -301,24 +301,24 @@ jobs:
       - name: Checkout repository for Hostinger FTP deploy
         env:
           HOSTINGER_SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
-          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST }}
+          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST || secrets.HOSTINGER_FTP_HOSTNAME || vars.HOSTINGER_FTP_HOSTNAME || secrets.HOSTINGER_FTP_SERVER || secrets.HOSTINGER_FTP_IP }}
         if: env.HOSTINGER_SSH_HOST == '' && env.HOSTINGER_FTP_HOST != ''
         uses: actions/checkout@v5
 
       - name: Deploy to Hostinger via FTP/FTPS (pure PHP — preserves .env, vendor & uploads)
         env:
           HOSTINGER_SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
-          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST }}
-          HOSTINGER_FTP_USER: ${{ secrets.HOSTINGER_FTP_USER || vars.HOSTINGER_FTP_USER }}
+          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST || secrets.HOSTINGER_FTP_HOSTNAME || vars.HOSTINGER_FTP_HOSTNAME || secrets.HOSTINGER_FTP_SERVER || secrets.HOSTINGER_FTP_IP }}
+          HOSTINGER_FTP_USER: ${{ secrets.HOSTINGER_FTP_USER || vars.HOSTINGER_FTP_USER || secrets.HOSTINGER_FTP_USERNAME || vars.HOSTINGER_FTP_USERNAME }}
           VAR_FTP_HOST: ${{ vars.HOSTINGER_FTP_HOST }}
           VAR_FTP_USER: ${{ vars.HOSTINGER_FTP_USER }}
           VAR_FTP_PORT: ${{ vars.HOSTINGER_FTP_PORT }}
           VAR_APP_PATH: ${{ vars.HOSTINGER_APP_PATH }}
           # Variable is a deliberately easy override: without it a wrong Secret can only be
           # fixed by rotating the credential, since a Secret's value cannot be re-read.
-          HOSTINGER_FTP_PASSWORD: ${{ vars.HOSTINGER_FTP_PASSWORD || secrets.HOSTINGER_FTP_PASSWORD }}
-          HOSTINGER_FTP_PORT: ${{ secrets.HOSTINGER_FTP_PORT || vars.HOSTINGER_FTP_PORT }}
-          HOSTINGER_APP_PATH: ${{ secrets.HOSTINGER_APP_PATH || vars.HOSTINGER_APP_PATH }}
+          HOSTINGER_FTP_PASSWORD: ${{ vars.HOSTINGER_FTP_PASSWORD || secrets.HOSTINGER_FTP_PASSWORD || secrets.HOSTINGER_FTP_PASS || vars.HOSTINGER_FTP_PASS }}
+          HOSTINGER_FTP_PORT: ${{ secrets.HOSTINGER_FTP_PORT || vars.HOSTINGER_FTP_PORT || secrets.HOSTINGER_PORT || vars.HOSTINGER_PORT }}
+          HOSTINGER_APP_PATH: ${{ secrets.HOSTINGER_APP_PATH || vars.HOSTINGER_APP_PATH || secrets.HOSTINGER_FTP_APP_PATH || vars.HOSTINGER_FTP_APP_PATH || secrets.HOSTINGER_FTP_PATH || vars.HOSTINGER_FTP_PATH }}
         if: env.HOSTINGER_SSH_HOST == '' && env.HOSTINGER_FTP_HOST != ''
         shell: bash
         run: |
@@ -540,6 +540,7 @@ jobs:
           fi
 
           echo "Syncing tracked app files via FTP (SSL=${SSL_MODE}, preserving .env, vendor/, public/uploads/ & storage runtime data)..."
+          set +e
           lftp_exec "mirror -R \
             --no-perms \
             --no-umask \
@@ -556,11 +557,24 @@ jobs:
             --exclude-glob tests/ \
             --exclude-glob public/storage \
             --exclude-glob storage/installed.lock \
-            '${STAGE_DIR}' '${TARGET_DIR}'"
+            '${STAGE_DIR}' '${TARGET_DIR}'" 2>&1 | tee /tmp/ftp_mirror_main.log
+          MIRROR_RC=${PIPESTATUS[0]}
+          set -e
+          if [ "${MIRROR_RC}" -ne 0 ]; then
+            echo "::warning::Main FTP mirror reported per-file errors (rc=${MIRROR_RC}); resumed files will be skipped on the next run."
+            { echo '### FTP mirror (main) — output tail'; echo '```'; tail -n 40 /tmp/ftp_mirror_main.log; echo '```'; } >> "${GITHUB_STEP_SUMMARY}"
+          fi
 
           echo "Uploading the ISP sub-application's isolated production autoloader..."
           lftp_exec "mkdir -p '${TARGET_DIR}/modules/isp-platform/vendor'"
-          lftp_exec "mirror -R --no-perms --no-umask --parallel=3 --overwrite --continue '${STAGE_DIR}/modules/isp-platform/vendor' '${TARGET_DIR}/modules/isp-platform/vendor'"
+          set +e
+          lftp_exec "mirror -R --no-perms --no-umask --parallel=3 --overwrite --continue '${STAGE_DIR}/modules/isp-platform/vendor' '${TARGET_DIR}/modules/isp-platform/vendor'" 2>&1 | tee /tmp/ftp_mirror_isp.log
+          ISP_RC=${PIPESTATUS[0]}
+          set -e
+          if [ "${ISP_RC}" -ne 0 ]; then
+            echo "::warning::ISP vendor mirror reported per-file errors (rc=${ISP_RC})."
+            { echo '### FTP mirror (isp vendor) — output tail'; echo '```'; tail -n 40 /tmp/ftp_mirror_isp.log; echo '```'; } >> "${GITHUB_STEP_SUMMARY}"
+          fi
 
           echo "Clearing stale compiled route/config/event/Blade caches so updates take effect immediately..."
           lftp --env-password -u "${FTP_USER}" -p "${FTP_PORT}" "${FTP_HOST}" <<LFTP_CLEAR
@@ -586,8 +600,8 @@ jobs:
       - name: Ping live site to trigger auto-migrations & cache flush
         env:
           HOSTINGER_SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
-          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST }}
-          LIVE_APP_URL: ${{ vars.APP_URL || secrets.APP_URL || 'https://remitova.co.ke' }}
+          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST || secrets.HOSTINGER_FTP_HOSTNAME || vars.HOSTINGER_FTP_HOSTNAME || secrets.HOSTINGER_FTP_SERVER || secrets.HOSTINGER_FTP_IP }}
+          LIVE_APP_URL: ${{ vars.APP_URL || secrets.APP_URL || vars.SITE_URL || secrets.SITE_URL || 'https://remitova.co.ke' }}
         if: success() && (env.HOSTINGER_SSH_HOST != '' || env.HOSTINGER_FTP_HOST != '')
         shell: bash
         run: |
@@ -604,7 +618,7 @@ jobs:
       - name: Notice when neither SSH nor FTP deploy secrets are configured
         env:
           HOSTINGER_SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
-          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST }}
+          HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST || secrets.HOSTINGER_FTP_HOSTNAME || vars.HOSTINGER_FTP_HOSTNAME || secrets.HOSTINGER_FTP_SERVER || secrets.HOSTINGER_FTP_IP }}
         if: env.HOSTINGER_SSH_HOST == '' && env.HOSTINGER_FTP_HOST == ''
         run: |
           echo "::notice::Hostinger auto-deploy skipped: configure either HOSTINGER_SSH_* or HOSTINGER_FTP_HOST / HOSTINGER_FTP_USER / HOSTINGER_FTP_PASSWORD (plus optional HOSTINGER_FTP_PORT=21 and HOSTINGER_APP_PATH=public_html) in repository Secrets."
