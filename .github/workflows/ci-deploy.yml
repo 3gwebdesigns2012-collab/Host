@@ -7,6 +7,13 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+# Serialize live deploys: overlapping FTP sessions starve each other (and any
+# concurrent FTP jobs) on the Hostinger account. One workflow run per ref at a
+# time; newer pending runs queue instead of colliding.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   test-and-lint:
     name: PHP 8.3 Lint, Static Checks & MariaDB PHPUnit
