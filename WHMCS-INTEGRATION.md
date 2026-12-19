@@ -94,7 +94,7 @@ Retirement list (Laravel side, replaced by proxies): hosting order flow, domain 
 - WHMCS requires **PHP ≥ 8.1 (8.3 recommended), ionCube Loader, MySQL** on the host — verified by the installer.
 - **Non-interactive install** using the official CLI (docs.whmcs.com → "Install on the Command Line"):
   `php -f bin/installer.php -- -n -i -c config.json`
-  with `config.json` carrying DB (same DB as Laravel), admin user, SystemURL `https://remitova.co.ke/whmcs`, license key. Run once on the server (SSH step in CI once `HOSTINGER_SSH_*` secrets exist; otherwise a one-shot guarded script executed via hPanel terminal and then deleted).
+  with `config.json` carrying DB (same DB as Laravel), admin user, **SystemURL `https://remitova.co.ke` (site root — never `/whmcs`)**, license key. Run once on the server (SSH step in CI once `HOSTINGER_SSH_*` secrets exist; otherwise a one-shot guarded script executed via hPanel terminal and then deleted).
 - Post-install: remove/disable `install/`, set `configuration.php` perms 644, enable "SSL/TLS", force template `remmitova`, set SystemURL, create admin role mapping.
 - The browser wizard (`install.php`) is left in place only until the CLI install succeeds; afterwards it is removed in the deploy.
 
@@ -117,3 +117,38 @@ Retirement list (Laravel side, replaced by proxies): hosting order flow, domain 
 | Template breakage on WHMCS upgrade | Custom template folder only; no core file edits (hooks + templates) |
 | Proxy link leakage (`/whmcs/` in HTML) | Response rewriter in proxy + `SystemURL` for non-page output |
 | Two payment systems double-charging | Distinct product scopes (hosting=WHMCS, ISP=Laravel) and distinct callback routes |
+
+## 10. Session log & decisions (2026-12-19)
+
+- **SystemURL = site root.** Emails, invoices, gateway callbacks and every
+  generated link carry no `/whmcs` segment; the root `.htaccess` proxies the
+  user-facing names and native WHMCS endpoints into `./whmcs` (see §2 map).
+- **Mount gates.** Every `.htaccess` mount is conditioned on the target file
+  existing (`%{DOCUMENT_ROOT}/whmcs/<entry>.php -f`), so Laravel keeps serving
+  its own pages until WHMCS is actually installed — deploying the proxy before
+  the install does not break anything.
+- **Trimmed mounts (conflict avoidance).** Only `/hosting`, `/cart` (exact),
+  `/domains` (exact) and `/admin-portal` are WHMCS-mounted. Laravel keeps
+  `/checkout` (UnifiedCheckout 3DS flows), `/support`, `/tickets`,
+  `/invoices`, `/account`, `/knowledgebase`, `/affiliates`, `/announcements`.
+  WHMCS in-app navigation uses its native root endpoints instead
+  (`clientarea.php`, `supporttickets.php`, … are proxied). Sub-paths such as
+  `/hosting/services/{id}/*` and `/domains/search|{id}/*` remain Laravel
+  (mount regexes are anchored to the exact path).
+- **`/whmcs` browser deny** keys on `%{THE_REQUEST}` (original request), so
+  internal rewrite targets to `whmcs/*` are never self-blocked.
+- **Source import status**: Drive upload dead (117 MB > 100 MiB connector
+  limit); workflow must live on `main` to be dispatchable (branch dispatch →
+  404). Import attempts: (1) probe-only run found no source (ambiguously —
+  concurrent FTP sessions were saturating the account), (2) hardened run
+  pending with canary + summary diagnostics + artifact upload.
+  **Job logs are only downloadable after the job completes** (Azure blob EOF
+  while running) — diagnostics must go to step summary/artifacts, never only
+  logs.
+- **Integration batch 1–2 landed** (all fail-soft pre-install, tests green):
+  `config/whmcs.php`, `users.whmcs_client_id` migration,
+  `App\Services\Whmcs\WhmcsCatalog`, `SsoService` (HMAC tokens),
+  `WhmcsClientSync` (tblclients identity mirror), root `.htaccess` proxy.
+- **CI serialisation**: `ci-deploy.yml` now has a per-ref `concurrency` group
+  — overlapping FTP deploys were starving each other and any concurrent FTP
+  job (import probes failed under contention).

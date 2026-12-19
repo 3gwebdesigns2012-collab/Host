@@ -5,8 +5,11 @@ namespace Tests\Unit;
 use App\Models\User;
 use App\Services\Whmcs\SsoService;
 use App\Services\Whmcs\WhmcsCatalog;
+use App\Services\Whmcs\WhmcsClientSync;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
 class WhmcsIntegrationUnitTest extends TestCase
@@ -92,5 +95,47 @@ class WhmcsIntegrationUnitTest extends TestCase
 
         // Root-based => no /whmcs segment anywhere.
         self::assertStringNotContainsString('/whmcs/', $catalog->cartUrl(3));
+    }
+
+    public function test_client_sync_fails_soft_without_whmcs_tables(): void
+    {
+        config(['whmcs.enabled' => true]); // tables absent in test DB
+        $user = $this->makeUser();
+
+        self::assertNull(app(WhmcsClientSync::class)->sync($user));
+    }
+
+    public function test_client_sync_creates_row_once_and_refreshes_identity(): void
+    {
+        config(['whmcs.enabled' => true]);
+
+        Schema::create('tblclients', static function ($table): void {
+            $table->increments('id');
+            $table->string('firstname');
+            $table->string('lastname');
+            $table->string('email')->unique();
+            $table->string('password');
+            $table->integer('currency')->default(1);
+            $table->dateTime('datecreated')->nullable();
+        });
+
+        try {
+            $user = $this->makeUser(['email' => 'mirror_me@example.test', 'name' => 'Ada Lovelace']);
+            $sync = app(WhmcsClientSync::class);
+
+            $firstId = $sync->sync($user);
+            self::assertIsInt($firstId);
+            self::assertSame('Ada', DB::table('tblclients')->where('id', $firstId)->value('firstname'));
+            self::assertSame('Lovelace', DB::table('tblclients')->where('id', $firstId)->value('lastname'));
+
+            // Identity refresh (renamed user) keeps the same client id.
+            $user->update(['name' => 'Ada Byron']);
+            $secondId = $sync->sync($user);
+            self::assertSame($firstId, $secondId);
+            self::assertSame('Byron', DB::table('tblclients')->where('id', $firstId)->value('lastname'));
+            self::assertSame(1, DB::table('tblclients')->count());
+        } finally {
+            Schema::drop('tblclients');
+        }
     }
 }

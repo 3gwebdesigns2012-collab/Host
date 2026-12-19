@@ -7,6 +7,13 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+# Serialize live deploys: overlapping FTP sessions starve each other (and any
+# concurrent FTP jobs) on the Hostinger account. One workflow run per ref at a
+# time; newer pending runs queue instead of colliding.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   test-and-lint:
     name: PHP 8.3 Lint, Static Checks & MariaDB PHPUnit
@@ -60,7 +67,19 @@ jobs:
           php -l public/detect.php
 
       - name: PHP Syntax Lint across all .php files
-        run: find app bootstrap config database routes tests -name '*.php' -print0 | xargs -0 -n1 php -l
+        run: |
+          set +e
+          fail=0
+          while IFS= read -r -d '' f; do
+            out="$(timeout 20 php -l "$f" 2>&1)"
+            rc=$?
+            if [ "$rc" -ne 0 ]; then
+              fail=1
+              printf '%s\n' "$out" | head -5
+              echo "::error file=${f}::php -l exit ${rc} :: $(printf '%s' "$out" | tr '\n' '|' | head -c 340)"
+            fi
+          done < <(find app bootstrap config database routes tests -name '*.php' -print0)
+          exit $fail
 
       - name: Validate composer.json
         run: composer validate --no-check-publish
@@ -324,12 +343,12 @@ jobs:
         run: |
           set -euo pipefail
 
-          FTP_HOST="$(printf '%s' "${HOSTINGER_FTP_HOST}" | tr -d '[:space:]' | sed -E 's#^https?://##; s#/.*$##')"
-          FTP_USER="$(printf '%s' "${HOSTINGER_FTP_USER}" | tr -d '[:space:]' | sed -E 's#^https?://##; s#/.*$##')"
+          FTP_HOST="$(printf '%s' "${HOSTINGER_FTP_HOST}" | tr -d '[:space:]' | sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://##; s#^.*@##; s#/.*$##')"
+          FTP_USER="$(printf '%s' "${HOSTINGER_FTP_USER}" | tr -d '[:space:]' | sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://##; s#@.*$##')"
           FTP_PORT="$(printf '%s' "${HOSTINGER_FTP_PORT:-21}" | tr -d '[:space:]')"
           RAW_PATH="$(printf '%s' "${HOSTINGER_APP_PATH:-public_html}" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s#^/+##; s#/+$##')"
-          ALT_HOST="$(printf '%s' "${VAR_FTP_HOST:-}" | tr -d '[:space:]' | sed -E 's#^https?://##; s#/.*$##')"
-          ALT_USER="$(printf '%s' "${VAR_FTP_USER:-}" | tr -d '[:space:]' | sed -E 's#^https?://##; s#/.*$##')"
+          ALT_HOST="$(printf '%s' "${VAR_FTP_HOST:-}" | tr -d '[:space:]' | sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://##; s#^.*@##; s#/.*$##')"
+          ALT_USER="$(printf '%s' "${VAR_FTP_USER:-}" | tr -d '[:space:]' | sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://##; s#@.*$##')"
           ALT_PORT="$(printf '%s' "${VAR_FTP_PORT:-}" | tr -d '[:space:]')"
           ALT_PATH="$(printf '%s' "${VAR_APP_PATH:-}" | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s#^/+##; s#/+$##')"
           CLEAN_PASS="$(printf '%s' "${HOSTINGER_FTP_PASSWORD}" | tr -d '\r\n')"
