@@ -651,19 +651,42 @@ jobs:
           fi
 
           # Root vendor/ on the host is mirror-excluded, but vendor/composer/
-          # platform_check.php gates the RUNTIME PHP range. Push the freshly
-          # built file so the server matches the relaxed ^8.2 requirement —
-          # required BEFORE switching the domain to PHP 8.2 (WHMCS 8.8's
-          # files are ionCube-encoded for PHP 8.1; the 8.2 loader accepts
-          # them, the 8.3 loader does not). Hard-fails: switching PHP
-          # without this file would 500 the whole site.
-          if [ ! -f vendor/composer/platform_check.php ]; then
-            echo "::error::vendor/composer/platform_check.php missing from the build — cannot publish the PHP range."
+          # platform_check.php gates the RUNTIME PHP range. The deploy job
+          # has no composer install, and the check only depends on
+          # composer.json's require.php — generate it here (preferring the
+          # real Composer file when vendor/ happens to exist). Required
+          # BEFORE switching the domain to PHP 8.2 (WHMCS 8.8's files are
+          # ionCube-encoded for PHP 8.1; the 8.2 loader accepts them, the
+          # 8.3 loader does not). Hard-fails: switching PHP without this
+          # file would 500 the whole site.
+          mkdir -p /tmp/pc
+          if [ -f vendor/composer/platform_check.php ]; then
+            cp vendor/composer/platform_check.php /tmp/pc/platform_check.php
+            echo "::notice::platform_check.php: using the Composer-built file."
+          else
+            python3 - <<'PYEOF' > /tmp/pc/platform_check.php
+          import json, re, sys
+          req = json.load(open('composer.json'))['require'].get('php', '')
+          m = re.search(r'\^(\d+)\.(\d+)', req)
+          if not m:
+              sys.exit('unsupported php constraint for platform_check generation: ' + req)
+          lo = int(m.group(1)) * 10000 + int(m.group(2)) * 100
+          hi = (int(m.group(1)) + 1) * 10000
+          print('<?php')
+          print('// platform_check.php — generated from composer.json require.php=' + req)
+          print('if (!(PHP_VERSION_ID >= %d && PHP_VERSION_ID < %d)) {' % (lo, hi))
+          print("    trigger_error('This application requires PHP %s; the running PHP version is unsupported. Run composer install to regenerate vendor/composer/platform_check.php.', E_USER_ERROR);" % req)
+          print('}')
+          PYEOF
+            echo "::notice::platform_check.php: generated from composer.json (require.php)."
+          fi
+          if [ ! -s /tmp/pc/platform_check.php ]; then
+            echo "::error::platform_check.php generation produced an empty file."
             exit 1
           fi
           PUSH_OK=""
           for attempt in 1 2 3; do
-            if lftp_exec "mkdir -p '${TARGET_DIR}/vendor/composer' && put 'vendor/composer/platform_check.php' platform_check.php"; then
+            if lftp_exec "mkdir -p '${TARGET_DIR}/vendor/composer' && put '/tmp/pc/platform_check.php' platform_check.php"; then
               PUSH_OK=yes
               break
             fi
