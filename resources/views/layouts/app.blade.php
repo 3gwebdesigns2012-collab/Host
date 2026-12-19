@@ -347,6 +347,11 @@
         ['remitova.portal.projects', 'remitova.portal.projects', '🚀 Projects'],
         ['account.profile', 'account.profile*', '👤 My account'],
     ] : [];
+    // WHMCS billing panel jump (SSO) — hidden until the root-based SSO entry
+    // is configured (WHMCS-INTEGRATION.md §4; never a /whmcs URL).
+    if (config('whmcs.sso_entry') !== '') {
+        $kadClientPortalNav[] = ['account.whmcs', 'account.whmcs', '💳 Hosting & domains billing'];
+    }
 @endphp
 <body class="kad-edge-page has-mobile-sticky bg-slate-50 text-slate-800 antialiased min-h-screen w-full flex flex-col"
       x-data="{
