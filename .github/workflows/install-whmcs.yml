@@ -197,6 +197,10 @@ jobs:
           FILL["admin_username"] = os.environ.get("WHMCS_ADMIN_USERNAME", "remitova")
           FILL["admin_password"] = os.environ["WHMCS_ADMIN_PASSWORD"]
           FILL["admin_password2"] = os.environ["WHMCS_ADMIN_PASSWORD"]
+          FILL["username"] = os.environ.get("WHMCS_ADMIN_USERNAME", "remitova")
+          FILL["password"] = os.environ["WHMCS_ADMIN_PASSWORD"]
+          FILL["confirmpassword"] = os.environ["WHMCS_ADMIN_PASSWORD"]
+          FILL["confirmpassword2"] = os.environ["WHMCS_ADMIN_PASSWORD"]
           FILL["admin_email"] = os.environ.get("WHMCS_ADMIN_EMAIL", "admin@remitova.co.ke")
           FILL["admin_firstname"] = "Remitova"
           FILL["admin_lastname"] = "Billing"
