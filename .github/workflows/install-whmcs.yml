@@ -292,19 +292,31 @@ jobs:
               action, fields = parse_form(html)
               fnames = [f["name"] for f in fields] if fields else []
               log.append(f"**step {step}** — {title}\n  - form action: `{action or '(same page)'}`\n  - fields: `{', '.join(fnames[:40]) or 'none'}`")
+              if fields and (("upgrade" in (action or "").lower()) or any(f.lower() == "confirmbackup" for f in fnames)):
+                  log.append("  - ignoring upgrade form (fresh-install path).")
+                  fields = []
               if not fields:
                   chosen = None
-                  for am in re.finditer(r'<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', html, re.S | re.I):
-                      text = re.sub(r'<[^>]+>', '', am.group(2)).strip()
-                      if re.search(r'i\s+agree|begin installation|continue|next step|proceed', text, re.I) or 'step=' in am.group(1):
-                          chosen = am.group(1)
+                  for pat in (r'begin\s+installation', r'i\s+agree', r'continue|next\s+step|proceed'):
+                      for am in re.finditer(r'<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', html, re.S | re.I):
+                          text = re.sub(r'<[^>]+>', '', am.group(2)).strip()
+                          if re.search(pat, text, re.I):
+                              chosen = am.group(1)
+                              break
+                      if chosen:
                           break
+                  if not chosen:
+                      for am in re.finditer(r'<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', html, re.S | re.I):
+                          href = am.group(1)
+                          if 'step=' in href and '#' not in href and urllib.parse.urljoin(url, href) != url:
+                              chosen = href
+                              break
                   if chosen:
-                      log.append(f"  - no form; following link `{chosen}`")
+                      log.append(f"  - following link `{chosen}`")
                       print(f"::notice::WALK step {step} :: following link {urllib.parse.urljoin(url, chosen)}", flush=True)
                       url, html = fetch(urllib.parse.urljoin(url, chosen))
                       continue
-                  log.append("  - no form → wizard finished or rendered a status page.")
+                  log.append("  - no usable form or link → wizard finished or rendered a status page.")
                   break
               target, data = submit(url, action, fields, html)
               # Relative actions resolve against the REAL installer directory
