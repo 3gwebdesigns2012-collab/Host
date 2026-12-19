@@ -63,6 +63,12 @@ ServerSignature Off
     # TEMPORARY: PHP/ionCube diagnostic probe — delete together with rv-php-probe.php after diagnosis.
     RewriteRule ^rv-php-probe\.php$ - [L]
 
+    # TEMPORARY: side-by-side WHMCS compatibility test folder (user-uploaded
+    # updated WHMCS release, tested against PHP 8.2 before replacing whmcs/).
+    # Native pass-through so the installer executes instead of falling into
+    # Laravel's route-all. Delete this rule together with the whm/ folder.
+    RewriteRule ^whm(/|$) - [L]
+
     # Allow standalone server diagnostic script (self-locks with HTTP 403 once installed unless DETECT_TOKEN matches)
     RewriteRule ^detect\.php$ public/detect.php [L]
 
