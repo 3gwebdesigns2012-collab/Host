@@ -48,6 +48,9 @@
     $profileRoute = 'account.profile';
     $portalBadgeLabel = 'Remitova Client Workspace';
     $portalDotColor = 'bg-emerald-400';
+    $whmcsBillingNav = config('whmcs.sso_entry') !== '' ? [
+        ['account.whmcs', 'account.whmcs', '💳 Hosting & domains billing'],
+    ] : [];
     $portalGroups = [
         'Workspace' => [
             ['remitova.dashboard', 'remitova.dashboard', '📊 Overview'],
@@ -69,12 +72,12 @@
             ['remitova.portal.ai', 'remitova.portal.ai', '✨ AI workspace'],
             ['remitova.portal.support', 'remitova.portal.support', '🎧 Support'],
         ],
-        'Account' => [
+        'Account' => array_merge([
             ['account.profile', 'account.profile*', '👤 Profile & contact details'],
             ['account.security', 'account.security*', '🔐 Password & security'],
             ['account.privacy.dsar', 'account.privacy.*', '🛡️ Privacy & data requests'],
             ['affiliate.hub', 'affiliate.*', '🤝 Affiliate center'],
-        ],
+        ], $whmcsBillingNav),
     ];
     $openMap = [0 => true, 1 => true, 2 => true, 3 => true];
 @endphp
