@@ -28,6 +28,18 @@ return [
     // Admin straight-SSO: admins never navigate to a /whmcs folder.
     'admin_sso' => (bool) env('WHMCS_ADMIN_SSO', true),
 
+    // WHMCS Local API credentials (WHMCS admin profile -> API tab).
+    // Used server-to-server only; never exposed to the browser.
+    'api_identifier' => env('WHMCS_API_IDENTIFIER'),
+    'api_access_hash' => env('WHMCS_API_ACCESS_HASH'),
+
+    // Browser entry points for the SSO handoff. Empty = WHMCS side not
+    // deployed yet => the SSO endpoints soft-land back on Laravel with a
+    // notice instead of 500/404. Both must be ROOT-based (SystemURL) —
+    // never a /whmcs/... path (see WHMCS-INTEGRATION.md §2).
+    'sso_entry' => rtrim((string) env('WHMCS_SSO_ENTRY', ''), '/'),
+    'admin_sso_entry' => rtrim((string) env('WHMCS_ADMIN_SSO_ENTRY', ''), '/'),
+
     // Tables Laravel may read/write in the shared database (ownership map:
     // WHMCS owns clients/products/orders; Laravel owns users/auth/blog/ISP
     // billing settings). Anything else needs an explicit decision first.

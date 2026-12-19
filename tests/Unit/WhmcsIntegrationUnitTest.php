@@ -3,12 +3,14 @@
 namespace Tests\Unit;
 
 use App\Models\User;
+use App\Services\Whmcs\LocalApiClient;
 use App\Services\Whmcs\SsoService;
 use App\Services\Whmcs\WhmcsCatalog;
 use App\Services\Whmcs\WhmcsClientSync;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -103,6 +105,127 @@ class WhmcsIntegrationUnitTest extends TestCase
         $user = $this->makeUser();
 
         self::assertNull(app(WhmcsClientSync::class)->sync($user));
+    }
+
+    public function test_local_api_client_posts_signed_action_and_fails_soft(): void
+    {
+        config([
+            'whmcs.enabled' => true,
+            'whmcs.system_url' => 'https://remitova.co.ke',
+            'whmcs.api_identifier' => 'id-123',
+            'whmcs.api_access_hash' => 'hash-456',
+        ]);
+
+        Http::fake([
+            'remitova.co.ke/includes/api.php' => Http::response(['result' => 'success', 'clientid' => 9], 200),
+        ]);
+
+        $client = app(LocalApiClient::class);
+        $result = $client->updateClient(7, ['firstname' => 'Ada']);
+
+        self::assertIsArray($result);
+        self::assertSame(9, $result['clientid']);
+
+        Http::assertSent(static function ($request): bool {
+            return str_ends_with($request->url(), '/includes/api.php')
+                && $request['action'] === 'UpdateClient'
+                && $request['identifier'] === 'id-123'
+                && $request['accesshash'] === 'hash-456'
+                && $request['format'] === 'json'
+                && $request['clientid'] === 7
+                && $request['firstname'] === 'Ada';
+        });
+
+        // Disabled => null without any HTTP traffic.
+        Http::fake();
+        config(['whmcs.enabled' => false]);
+        self::assertNull(app(LocalApiClient::class)->call('GetClients'));
+        Http::assertNothingSent();
+
+        // Transport error => fail soft (null), never throws.
+        config(['whmcs.enabled' => true]);
+        Http::fake(['*' => static fn () => throw new \RuntimeException('network down')]);
+        self::assertNull(app(LocalApiClient::class)->call('GetClients'));
+
+        // WHMCS-side error result => null (logged), not an exception.
+        Http::fake(['*' => Http::response(['result' => 'error', 'message' => 'Invalid Action'], 200)]);
+        self::assertNull(app(LocalApiClient::class)->call('Nope'));
+    }
+
+    public function test_user_observer_mirrors_identity_into_tblclients(): void
+    {
+        config(['whmcs.enabled' => true]);
+
+        Schema::create('tblclients', static function ($table): void {
+            $table->increments('id');
+            $table->string('firstname');
+            $table->string('lastname');
+            $table->string('email')->unique();
+            $table->string('password');
+            $table->integer('currency')->default(1);
+            $table->dateTime('datecreated')->nullable();
+        });
+
+        try {
+            $user = $this->makeUser(['email' => 'observer_mirror@example.test', 'name' => 'Grace Hopper']);
+
+            self::assertNotNull($user->whmcs_client_id);
+            self::assertSame(
+                'Grace',
+                DB::table('tblclients')->where('id', $user->whmcs_client_id)->value('firstname')
+            );
+
+            // Identity change refreshes the mirror, same client id.
+            $user->update(['name' => 'Grace M Hopper']);
+            self::assertSame(1, DB::table('tblclients')->count());
+            self::assertSame(
+                'M Hopper',
+                DB::table('tblclients')->where('id', $user->whmcs_client_id)->value('lastname')
+            );
+        } finally {
+            Schema::drop('tblclients');
+        }
+    }
+
+    public function test_client_sso_endpoint_redirects_to_root_entry_with_token(): void
+    {
+        config([
+            'whmcs.enabled' => true,
+            'whmcs.sso_secret' => 'sso-secret-for-feature',
+            'whmcs.sso_entry' => 'https://remitova.co.ke/billing',
+        ]);
+
+        $user = $this->makeUser();
+
+        $response = $this->actingAs($user)->get('/account/whmcs');
+
+        $response->assertRedirect();
+        $location = (string) $response->headers->get('Location');
+        self::assertStringStartsWith('https://remitova.co.ke/billing?sso_token=', $location);
+        self::assertStringNotContainsString('/whmcs/', $location);
+
+        $token = parse_url($location, PHP_URL_QUERY);
+        parse_str((string) $token, $query);
+        $payload = app(SsoService::class)->validate((string) ($query['sso_token'] ?? ''));
+        self::assertIsArray($payload);
+        self::assertSame((int) $user->id, $payload['uid']);
+        self::assertSame('user', $payload['role']);
+    }
+
+    public function test_client_sso_soft_lands_before_whmcs_handler_exists(): void
+    {
+        config([
+            'whmcs.enabled' => true,
+            'whmcs.sso_secret' => 'sso-secret-for-feature',
+            'whmcs.sso_entry' => '', // handler not deployed yet
+        ]);
+
+        $user = $this->makeUser();
+
+        $response = $this->actingAs($user)->get('/account/whmcs');
+
+        $response->assertRedirect(route('account.profile'));
+        self::assertStringNotContainsString('/whmcs/', (string) $response->headers->get('Location'));
     }
 
     public function test_client_sync_creates_row_once_and_refreshes_identity(): void

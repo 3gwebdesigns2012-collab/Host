@@ -13,6 +13,8 @@ use App\Contracts\KycProviderInterface;
 use App\Contracts\SmsProviderInterface;
 use App\Models\CmsPage;
 use App\Models\Setting;
+use App\Models\User;
+use App\Observers\UserWhmcsSyncObserver;
 use App\Services\AiAssistantService;
 use App\Services\DeploymentUpgradeService;
 use App\Services\ManualKycService;
@@ -72,6 +74,10 @@ class AppServiceProvider extends ServiceProvider
         }
 
         Paginator::useTailwind();
+
+        // WHMCS identity mirror: every Laravel user gets its tblclients row
+        // (fail-soft pre-install; see WHMCS-INTEGRATION.md §3).
+        User::observe(UserWhmcsSyncObserver::class);
 
         // Stamp last_login_at, last_login_ip & last_seen_at across every auth guard/method
         Event::listen(Login::class, static function (Login $event): void {
