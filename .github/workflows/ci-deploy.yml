@@ -341,7 +341,8 @@ jobs:
         if: env.HOSTINGER_SSH_HOST == '' && env.HOSTINGER_FTP_HOST != ''
         shell: bash
         run: |
-          set -euo pipefail
+          set -Eeuo pipefail
+          trap 'rc=$?; echo "::error::FTP deploy died (exit ${rc}) at line ${LINENO}: ${BASH_COMMAND}"' ERR
 
           FTP_HOST="$(printf '%s' "${HOSTINGER_FTP_HOST}" | tr -d '[:space:]' | sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://##; s#^.*@##; s#/.*$##')"
           FTP_USER="$(printf '%s' "${HOSTINGER_FTP_USER}" | tr -d '[:space:]' | sed -E 's#^[A-Za-z][A-Za-z0-9+.-]*://##; s#@.*$##')"
