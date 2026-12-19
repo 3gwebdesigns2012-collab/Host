@@ -1,0 +1,19 @@
+name: Probe live site
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe endpoints (status + body head)
+        run: |
+          for p in / /billing-setup /billing-setup/install /clientarea.php "/whmcs/assets/css/all.min.css" "/whmcs/install/"; do
+            hdr=$(mktemp); body=$(mktemp)
+            code=$(curl -sS -o "$body" -D "$hdr" -w "%{http_code}" --max-time 30 "https://remitova.co.ke${p}" 2>/tmp/curlerr || echo "ERR")
+            loc=$(grep -i '^location:' "$hdr" | tr -d '\r' | head -1)
+            ct=$(grep -i '^content-type:' "$hdr" | tr -d '\r' | head -1)
+            head=$(head -c 260 "$body" | tr '\n' ' ' | tr -d '\r')
+            echo "::notice::PROBE ${p} => ${code} ${loc} ${ct} :: BODY ${head}"
+          done
