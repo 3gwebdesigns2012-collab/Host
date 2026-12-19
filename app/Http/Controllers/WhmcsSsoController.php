@@ -27,21 +27,20 @@ class WhmcsSsoController extends Controller
 
     /**
      * Client SSO: GET /account/whmcs (auth) -> WHMCS client area.
+     *
+     * Transparent form-POST auto-login: WHMCS's public login endpoint
+     * (root-mounted /login.php) accepts username+password with no CSRF token
+     * (verified against templates/remitova/login.tpl), so we mint a tiny
+     * auto-submitting form carrying the mirrored credential — the user lands
+     * in WHMCS with zero typing and no /whmcs URL ever shown.
      */
-    public function client(Request $request): RedirectResponse
+    public function client(Request $request)
     {
         $user = $request->user();
 
         if (! config('whmcs.enabled', false)) {
             return redirect()->route('account.profile')
                 ->with('status', 'The billing panel is not available yet.');
-        }
-
-        $entry = (string) config('whmcs.sso_entry', '');
-        if ($entry === '') {
-            // WHMCS-side SSO handler not deployed yet — fail soft, no /whmcs URL.
-            return redirect()->route('account.profile')
-                ->with('status', 'The billing panel is coming up — please retry shortly.');
         }
 
         try {
@@ -51,8 +50,6 @@ class WhmcsSsoController extends Controller
             if ($clientId !== null && (int) $user->whmcs_client_id !== $clientId) {
                 $user->forceFill(['whmcs_client_id' => $clientId])->saveQuietly();
             }
-
-            $token = $this->sso->issue($user, 'user');
         } catch (Throwable $e) {
             report($e);
 
@@ -60,7 +57,19 @@ class WhmcsSsoController extends Controller
                 ->with('status', 'Could not start a billing session — please retry shortly.');
         }
 
-        return redirect($this->appendQuery($entry, ['sso_token' => $token]));
+        $password = $user->whmcs_password;
+        if ($clientId === null || $password === null || $password === '') {
+            // WHMCS tables not installed yet (or mirror failed) — fail soft,
+            // no /whmcs URL, no error page.
+            return redirect()->route('account.profile')
+                ->with('status', 'The billing panel is coming up — please retry shortly.');
+        }
+
+        return view('account.whmcs-sso', [
+            'action' => '/login.php',
+            'email' => (string) $user->email,
+            'password' => (string) $password,
+        ]);
     }
 
     /**

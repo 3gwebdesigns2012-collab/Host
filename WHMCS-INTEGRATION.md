@@ -162,3 +162,54 @@ Retirement list (Laravel side, replaced by proxies): hosting order flow, domain 
 - **CI serialisation**: `ci-deploy.yml` now has a per-ref `concurrency` group
   — overlapping FTP deploys were starving each other and any concurrent FTP
   job (import probes failed under contention).
+- **Source import SUCCEEDED** (run 50481577590): 10 parts × ≤25 MB published
+  as git blobs; manifest via `::notice::` annotations. **Gotcha**: the
+  workflow masked the FTP port (`::add-mask::21`), so GitHub redacted every
+  `21` inside annotation messages (`26214400` → `26***4400`, two SHAs
+  partially masked) — reconstruct by substituting `21` back and verify by
+  downloading each blob (length must match the annotated size). Source
+  extracted to gitignored `whmcs-src/whmcs-src/` (392 MB; nested WHMCS.zip /
+  includes.zip / resources.zip deleted as redundant).
+- **WHMCS = 8.8.0** (8.8.0-release.1), ionCube-encoded core, NOT installed
+  (no `configuration.php`). CLI installer lives at `install/bin/installer.php`.
+  Schema facts: `tblclients.password` is TEXT (bcrypt-compatible),
+  `tblconfiguration` keys `Template`=`default` + `OrderFormTemplate`=
+  `standard_cart` (flip both to `remitova` post-install).
+- **BLOCKER — ionCube Loader disabled on Hostinger**: every WHMCS entry
+  point renders the loader-error page (proven via fetch_page on
+  `/billing-setup` and `/clientarea.php`). Enable in hPanel → PHP
+  Configuration → Extensions → ionCube Loader, then re-dispatch
+  `install-whmcs.yml`. Note: Laravel requires PHP ^8.3 (composer) while
+  WHMCS 8.8 targets ≤8.2 — try 8.3 first (installer will reject if
+  unsupported); fallback is relaxing composer to `^8.2` (Laravel 12
+  supports 8.2) and switching the domain to 8.2.
+- **Install workflow** (`.github/workflows/install-whmcs.yml`): preflight
+  (ionCube/PHP detection with `::error::`), FTP `.env` → masked DB creds,
+  generic python wizard-walker (form parser, cookie jar, step log), outcome
+  as `::notice::` annotations (summaries are NOT fetchable by the agent —
+  job page HTML has no summary content and fragment endpoints 404/empty),
+  post-install probes. Entry: root `/billing-setup` mount (temporary,
+  self-inerts when `install/` is removed).
+- **`.htaccess` latent-bug fix**: route-all had no `!^/whmcs/` guard —
+  every WHMCS mount would have 404'd into `public/whmcs/...` once the `-f`
+  gates turned true. Deny split into two pure-AND rules (non-install `/whmcs`
+  always 403; `/whmcs/install/*` allowed only while `install/` exists).
+- **Theming landed** (PR #22): tracked overlay = `whmcs/templates/remitova/`
+  (fork of six + `css/custom.css` design layer + Google Fonts + header site
+  links + Remitova footer), `whmcs/templates/orderforms/remitova/`
+  (standard_cart fork + cart/domain/checkout design layer),
+  `whmcs/hooks/remitova.php` (AdminAreaHeadOutput admin palette). Runtime
+  paths gitignored. Blueprint's folder spelling `remmitova` corrected to
+  **`remitova`** (brand spelling) — folder name is arbitrary to WHMCS.
+- **Deploy ZIP publish** moved to ≤25 MB split blobs: the Git blob API
+  HTTP 422s large request bodies ("your input was too large", observed at
+  ~56 MB JSON); parts announced as `ZIPPART <name> <sha> <size>` notices.
+- **Client SSO = transparent form-POST** (batch 4): WHMCS login form has NO
+  CSRF token (verified in `templates/six/login.tpl`), so `/account/whmcs`
+  renders an auto-submitting form POSTing `username`+`password` to the
+  root-mounted `/login.php`. Credential: generated once by
+  `WhmcsClientSync`, stored `users.whmcs_password` (encrypted cast) and
+  bcrypt-hashed into `tblclients.password` (TEXT) — only written when
+  generated, never clobbered by identity refreshes. Pre-install (no
+  `tblclients`) soft-lands on `/account` with a notice. Admin SSO still
+  waits on the post-install custom admin dir.
