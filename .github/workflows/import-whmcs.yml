@@ -58,13 +58,15 @@ jobs:
           }
 
           # ---- canary: is the FTP connection usable at all? ----
-          if ! CANARY="$(lftp_cmd "cls -1 '/'" 2>/dev/null)" || [ -z "${CANARY}" ]; then
+          CANARY="$(lftp_cmd "cls -1 '/'" 2>&1)"
+          CANARY_RC=$?
+          if [ "${CANARY_RC}" -ne 0 ] || [ -z "${CANARY}" ]; then
             {
-              echo "--- CANARY FAILED: cannot list / over FTP"
+              echo "--- CANARY FAILED: cannot list / over FTP (rc=${CANARY_RC})"
               echo "${CANARY:-<empty output>}"
               echo '```'
             } >> "${SUMMARY}"
-            echo "::error::FTP connection/list failed (not a missing-file issue). See summary."
+            echo "::error::canary rc=${CANARY_RC}: $(printf '%s' "${CANARY:-no output}" | tr '\r\n' ' ' | head -c 340)"
             exit 1
           fi
           echo "--- CANARY ls /" >> "${SUMMARY}"
