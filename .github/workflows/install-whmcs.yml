@@ -20,6 +20,10 @@ on:
         description: 'WHMCS admin password to provision (falls back to the WHMCS_ADMIN_PASSWORD repo variable)'
         required: false
         type: string
+      license_key:
+        description: 'WHMCS license key for the installer (falls back to the WHMCS_LICENSE_KEY repo variable)'
+        required: false
+        type: string
 
 # Same serialization group as ci-deploy/import — exactly ONE FTP job at a time.
 concurrency:
@@ -107,6 +111,7 @@ jobs:
           echo "DB_DATABASE=$(db DB_DATABASE)" >> "$GITHUB_ENV"
           echo "DB_USERNAME=$(db DB_USERNAME)" >> "$GITHUB_ENV"
           echo "DB_PASSWORD=$(db DB_PASSWORD)" >> "$GITHUB_ENV"
+          echo "DB_PORT=$(db DB_PORT)" >> "$GITHUB_ENV"
           echo "::add-mask::$(db DB_PASSWORD)"
 
       - name: Walk the installer
@@ -115,7 +120,7 @@ jobs:
           WHMCS_ADMIN_USERNAME: ${{ vars.WHMCS_ADMIN_USERNAME || 'remitova' }}
           WHMCS_ADMIN_PASSWORD: ${{ inputs.admin_password || vars.WHMCS_ADMIN_PASSWORD || '' }}
           WHMCS_ADMIN_EMAIL: ${{ vars.WHMCS_ADMIN_EMAIL || 'admin@remitova.co.ke' }}
-          WHMCS_LICENSE_KEY: ${{ vars.WHMCS_LICENSE_KEY || '' }}
+          WHMCS_LICENSE_KEY: ${{ inputs.license_key || vars.WHMCS_LICENSE_KEY || '' }}
           MODE: ${{ inputs.mode }}
         run: |
           set -uo pipefail
@@ -200,6 +205,12 @@ jobs:
           FILL["email"] = os.environ.get("WHMCS_ADMIN_EMAIL", "admin@remitova.co.ke")
           FILL["license_key"] = os.environ.get("WHMCS_LICENSE_KEY", "")
           FILL["license"] = os.environ.get("WHMCS_LICENSE_KEY", "")
+          FILL["licensekey"] = os.environ.get("WHMCS_LICENSE_KEY", "")
+          FILL["databasehost"] = os.environ.get("DB_HOST", "localhost")
+          FILL["databaseport"] = os.environ.get("DB_PORT", "") or "3306"
+          FILL["databaseusername"] = os.environ.get("DB_USERNAME", "")
+          FILL["databasepassword"] = os.environ.get("DB_PASSWORD", "")
+          FILL["databasename"] = os.environ.get("DB_DATABASE", "")
           FILL["systemurl"] = SITE
           FILL["url"] = SITE
           FILL["companyname"] = "Remitova"
@@ -327,6 +338,7 @@ jobs:
               print(f"::notice::WALK step {step} :: form action=`{action or '(same)'}` :: POST target=`{target}` :: fields=`{', '.join(fnames[:30])}`", flush=True)
               before = url
               url, html = fetch(target, data)
+              print(f"::notice::WALK body {step} :: " + re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', html))[:600], flush=True)
               if url == before and step > 1 and "install" not in url:
                   log.append("  - URL unchanged; stopping to avoid a loop.")
                   break
