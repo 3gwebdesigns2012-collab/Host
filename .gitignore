@@ -42,3 +42,13 @@ Thumbs.db
 /whmcs-src.tar.gz
 /whmcs-part-*
 /whmcs-*.b64
+
+# WHMCS overlay runtime — never committed (WHMCS-INTEGRATION.md §7)
+/whmcs/configuration.php
+/whmcs/install/
+/whmcs/logs/
+/whmcs/tmp/
+/whmcs/attachments/
+/whmcs/templates_c/
+/whmcs/status/
+/whmcs/crons/sess/

@@ -1,0 +1,173 @@
+/*
+ * Remitova design layer for the WHMCS order form (theme: remitova,
+ * based on standard_cart). Loaded after all.min.css via common.tpl's
+ * assetExists('custom.css') hook — overrides only, no core edits.
+ * Tokens match whmcs/templates/remitova/css/custom.css and the Laravel site.
+ */
+
+:root {
+    --rv-navy: #0b1325;
+    --rv-navy-2: #111c33;
+    --rv-green: #15803d;
+    --rv-green-dark: #166534;
+    --rv-red: #dc2626;
+    --rv-red-dark: #b91c1c;
+    --rv-slate-50: #f8fafc;
+    --rv-slate-100: #f1f5f9;
+    --rv-slate-200: #e2e8f0;
+    --rv-slate-300: #cbd5e1;
+    --rv-slate-500: #64748b;
+    --rv-slate-700: #334155;
+    --rv-slate-800: #1e293b;
+    --rv-radius: 12px;
+    --rv-font: 'Plus Jakarta Sans', Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+body, #order-standard_cart {
+    font-family: var(--rv-font);
+    color: var(--rv-slate-800);
+    background: var(--rv-slate-50);
+}
+
+#order-standard_cart h1,
+#order-standard_cart h2,
+#order-standard_cart h3 {
+    color: var(--rv-navy);
+    font-weight: 800;
+    letter-spacing: -.01em;
+}
+#order-standard_cart .font-size-36 { font-size: 30px !important; font-weight: 800; }
+#order-standard_cart .header-lined { border-bottom: 1px solid var(--rv-slate-200); }
+
+/* ------------------------------------------------------------- products */
+#order-standard_cart .product {
+    background: #fff;
+    border: 1px solid var(--rv-slate-200);
+    border-radius: var(--rv-radius);
+    box-shadow: 0 1px 3px rgba(11, 19, 37, .08);
+    padding: 22px;
+    margin-bottom: 20px;
+    transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease;
+}
+#order-standard_cart .product:hover {
+    border-color: var(--rv-red);
+    box-shadow: 0 8px 30px rgba(11, 19, 37, .12);
+    transform: translateY(-2px);
+}
+#order-standard_cart .product h3 { margin-top: 0; color: var(--rv-navy); }
+#order-standard_cart .product .price,
+#order-standard_cart .product-pricing .price {
+    color: var(--rv-green);
+    font-weight: 800;
+    font-size: 22px;
+}
+#order-standard_cart .product-pricing .renewal-price,
+#order-standard_cart .product-pricing .cycle { color: var(--rv-slate-500); font-size: 12.5px; font-weight: 600; }
+#order-standard_cart .product .from,
+#order-standard_cart .product-pricing .from { color: var(--rv-slate-500); font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; font-weight: 700; }
+#order-standard_cart .feature-value { color: var(--rv-navy); font-weight: 700; }
+
+/* buttons */
+#order-standard_cart .btn,
+.btn { font-family: var(--rv-font); font-weight: 700; border-radius: 8px; transition: all .15s ease; }
+#order-standard_cart .btn-primary,
+.btn-primary { background: var(--rv-navy); border-color: var(--rv-navy); color: #fff; }
+#order-standard_cart .btn-primary:hover,
+.btn-primary:hover { background: var(--rv-slate-800); border-color: var(--rv-slate-800); color: #fff; }
+#order-standard_cart .btn-success,
+.btn-success { background: var(--rv-green); border-color: var(--rv-green); color: #fff; }
+#order-standard_cart .btn-success:hover,
+.btn-success:hover { background: var(--rv-green-dark); border-color: var(--rv-green-dark); color: #fff; }
+#order-standard_cart .btn-warning,
+.btn-warning { background: #f59e0b; border-color: #f59e0b; color: var(--rv-navy); }
+#order-standard_cart .btn-warning:hover { background: #d97706; border-color: #d97706; color: #fff; }
+#order-standard_cart .btn-default,
+.btn-default { background: #fff; border-color: var(--rv-slate-300); color: var(--rv-slate-700); }
+#order-standard_cart .btn-default:hover { background: var(--rv-slate-100); color: var(--rv-navy); }
+#order-standard_cart .btn-checkout {
+    background: var(--rv-red); border-color: var(--rv-red); color: #fff;
+    border-radius: 10px; padding: 12px 28px; font-size: 15px;
+}
+#order-standard_cart .btn-checkout:hover { background: var(--rv-red-dark); border-color: var(--rv-red-dark); color: #fff; }
+#order-standard_cart .btn-order-now { border-radius: 999px; padding: 7px 18px; }
+#order-standard_cart .btn-link { color: var(--rv-red); font-weight: 700; }
+
+/* --------------------------------------------------------------- cart */
+#order-standard_cart .cart-sidebar {
+    background: #fff;
+    border: 1px solid var(--rv-slate-200);
+    border-radius: var(--rv-radius);
+    box-shadow: 0 1px 3px rgba(11, 19, 37, .08);
+    overflow: hidden;
+}
+#order-standard_cart .cart-sidebar h3,
+#order-standard_cart .cart-sidebar h3 a {
+    background: var(--rv-navy); color: #fff; margin: 0;
+    padding: 13px 18px; font-size: 13px; font-weight: 800;
+    text-transform: uppercase; letter-spacing: .06em;
+}
+#order-standard_cart .cart-sidebar .list-group-item {
+    border-color: var(--rv-slate-200); background: #fff; color: var(--rv-slate-700);
+    font-weight: 600; font-size: 13px; padding: 11px 16px;
+}
+#order-standard_cart .cart-sidebar .list-group-item:first-child { border-radius: 0; }
+#order-standard_cart .cart-sidebar .list-group-item:last-child { border-radius: 0; }
+#order-standard_cart .cart-sidebar .list-group-item.total { background: var(--rv-slate-50); border-top: 2px solid var(--rv-navy); font-weight: 800; color: var(--rv-navy); }
+#order-standard_cart .cart-body { background: #fff; border: 1px solid var(--rv-slate-200); border-radius: var(--rv-radius); }
+#order-standard_cart .btn-remove-from-cart { color: var(--rv-red); }
+#order-standard_cart .btn-remove-from-cart:hover { color: var(--rv-red-dark); }
+#order-standard_cart .empty-cart { text-align: center; padding: 50px 20px; color: var(--rv-slate-500); }
+
+/* ------------------------------------------------------- domain checker */
+#order-standard_cart .domain-input-group .form-control {
+    border-radius: 10px 0 0 10px; border-color: var(--rv-slate-300); font-size: 15px; padding: 13px 16px;
+}
+#order-standard_cart .domain-input-group .input-group-btn .btn {
+    border-radius: 0 10px 10px 0; background: var(--rv-red); border-color: var(--rv-red); color: #fff;
+    font-weight: 800; padding: 13px 26px;
+}
+#order-standard_cart .domain-input-group .input-group-btn .btn:hover { background: var(--rv-red-dark); border-color: var(--rv-red-dark); }
+#order-standard_cart .domain-checker-available { color: var(--rv-green); font-weight: 700; }
+#order-standard_cart .domain-checker-unavailable { color: var(--rv-red); font-weight: 700; }
+#order-standard_cart .domain-selection-options .option {
+    background: #fff; border: 1px solid var(--rv-slate-200); border-radius: 10px; padding: 10px 14px;
+    font-weight: 600; color: var(--rv-slate-700);
+}
+#order-standard_cart .domain-selection-options .option:hover { border-color: var(--rv-navy); }
+#order-standard_cart .domain-lookup-primary-results .headline { color: var(--rv-navy); font-weight: 800; }
+
+/* ------------------------------------------------------------- forms */
+#order-standard_cart .form-control {
+    border: 1px solid var(--rv-slate-300); border-radius: 8px; padding: 10px 13px;
+    font-family: var(--rv-font); box-shadow: none;
+}
+#order-standard_cart .form-control:focus { border-color: var(--rv-navy); box-shadow: 0 0 0 3px rgba(11, 19, 37, .12); }
+#order-standard_cart .form-group > label { font-weight: 700; font-size: 12.5px; color: var(--rv-slate-700); text-transform: uppercase; letter-spacing: .04em; }
+
+/* --------------------------------------------------------- checkout bits */
+#order-standard_cart .checkout-security-msg { color: var(--rv-slate-500); font-size: 12.5px; font-weight: 600; }
+#order-standard_cart .checkout-security-msg i { color: var(--rv-green); }
+#order-standard_cart .checkout-error-feedback { color: var(--rv-red); font-weight: 700; }
+#order-standard_cart .alert { border-radius: var(--rv-radius); border: 0; font-weight: 600; }
+#order-standard_cart .alert-success { background: #dcfce7; color: var(--rv-green-dark); }
+#order-standard_cart .alert-danger { background: #fee2e2; color: var(--rv-red-dark); }
+#order-standard_cart .alert-info { background: #e0f2fe; color: #075985; }
+#order-standard_cart .alert-warning { background: #fef3c7; color: #92400e; }
+
+/* account chooser (login/register step) */
+#order-standard_cart .account-select-container div.account {
+    border-radius: 10px; border: 1px solid var(--rv-slate-200); background: #fff;
+    font-weight: 600; color: var(--rv-slate-700); padding: 14px;
+}
+#order-standard_cart .account-select-container div.account.active {
+    border-color: var(--rv-navy); box-shadow: 0 0 0 3px rgba(11, 19, 37, .12);
+}
+
+/* pricing/order summary */
+#order-standard_cart .pricing-summary,
+#order-standard_cart .order-summary {
+    background: var(--rv-slate-50); border: 1px solid var(--rv-slate-200);
+    border-radius: var(--rv-radius); padding: 18px;
+}
+#order-standard_cart .total-due-today,
+#order-standard_cart .order-total { color: var(--rv-navy); font-weight: 800; font-size: 18px; }
