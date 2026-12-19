@@ -147,16 +147,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tar czf whmcs-src.tar.gz whmcs-src
+          tar czf whmcs-src.tar.gz whmcs-src || { echo "::error::tar failed (rc=$?)"; exit 1; }
           ls -la whmcs-src.tar.gz
-          split -b 50m whmcs-src.tar.gz whmcs-part-
+          split -b 25m whmcs-src.tar.gz whmcs-part- || { echo "::error::split failed"; exit 1; }
           echo "### WHMCS source blobs" >> "${GITHUB_STEP_SUMMARY}"
           echo "| part | blob sha | bytes |" >> "${GITHUB_STEP_SUMMARY}"
           echo "|---|---|---|" >> "${GITHUB_STEP_SUMMARY}"
           for f in whmcs-part-*; do
             base64 -w0 "${f}" > "${f}.b64"
-            SHA="$(jq -n --rawfile c "${f}.b64" '{content:$c,encoding:"base64"}' | gh api repos/${{ github.repository }}/git/blobs --input - --jq .sha)"
+            jq -n --rawfile c "${f}.b64" '{content:$c,encoding:"base64"}' > "/tmp/blob_${f}.json" || { echo "::error::jq failed for ${f}"; exit 1; }
+            RESP="$(gh api repos/${{ github.repository }}/git/blobs --input "/tmp/blob_${f}.json" 2>&1)" || {
+              echo "::error::blob upload failed for ${f} ($(stat -c%s "${f}") bytes): $(printf '%s' "${RESP}" | tr '\n' ' ' | head -c 300)"
+              exit 1
+            }
+            SHA="$(printf '%s' "${RESP}" | jq -r .sha)"
             echo "${f} ${SHA} $(stat -c%s "${f}") bytes"
             echo "| \`${f}\` | \`${SHA}\` | $(stat -c%s "${f}") |" >> "${GITHUB_STEP_SUMMARY}"
-            rm -f "${f}.b64"
+            rm -f "${f}.b64" "/tmp/blob_${f}.json"
           done
