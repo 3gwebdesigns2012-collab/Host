@@ -163,5 +163,8 @@ jobs:
             SHA="$(printf '%s' "${RESP}" | jq -r .sha)"
             echo "${f} ${SHA} $(stat -c%s "${f}") bytes"
             echo "| \`${f}\` | \`${SHA}\` | $(stat -c%s "${f}") |" >> "${GITHUB_STEP_SUMMARY}"
+            # Annotations are API-readable (step summaries are not) — the agent
+            # fetches the manifest from these to reassemble the source.
+            echo "::notice::BLOB ${f} ${SHA} $(stat -c%s "${f}")"
             rm -f "${f}.b64" "/tmp/blob_${f}.json"
           done
