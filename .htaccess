@@ -63,6 +63,9 @@ ServerSignature Off
     # TEMPORARY: PHP/ionCube diagnostic probe — delete together with rv-php-probe.php after diagnosis.
     RewriteRule ^rv-php-probe\.php$ - [L]
 
+    # TEMPORARY: one-shot WHMCS template activator — delete together with rv-activate.php after use.
+    RewriteRule ^rv-activate\.php$ - [L]
+
     # TEMPORARY: side-by-side WHMCS compatibility test folder (user-uploaded
     # updated WHMCS release, tested against PHP 8.2 before replacing whmcs/).
     # Native pass-through so the installer executes instead of falling into
