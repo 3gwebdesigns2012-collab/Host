@@ -3,6 +3,8 @@ name: Import WHMCS source from server (FTP pull)
 # One-shot: pulls the WHMCS application the user uploaded to public_html/whmcs
 # off the Hostinger server, packs it, and publishes it as retrievable Git blobs
 # (split under 100 MiB) so the agent can download the source for template work.
+# All diagnostics go to the step SUMMARY (job logs are often unfetchable).
+
 on:
   workflow_dispatch:
 
@@ -20,56 +22,82 @@ jobs:
 
       - name: Pull WHMCS from Hostinger
         env:
-          HOSTINGER_SSH_HOST: ${{ secrets.HOSTINGER_SSH_HOST }}
           HOSTINGER_FTP_HOST: ${{ secrets.HOSTINGER_FTP_HOST || vars.HOSTINGER_FTP_HOST || secrets.HOSTINGER_FTP_HOSTNAME || vars.HOSTINGER_FTP_HOSTNAME || secrets.HOSTINGER_FTP_SERVER || secrets.HOSTINGER_FTP_IP }}
           HOSTINGER_FTP_USER: ${{ secrets.HOSTINGER_FTP_USER || vars.HOSTINGER_FTP_USER || secrets.HOSTINGER_FTP_USERNAME || vars.HOSTINGER_FTP_USERNAME }}
           HOSTINGER_FTP_PASSWORD: ${{ vars.HOSTINGER_FTP_PASSWORD || secrets.HOSTINGER_FTP_PASSWORD || secrets.HOSTINGER_FTP_PASS || vars.HOSTINGER_FTP_PASS }}
           HOSTINGER_FTP_PORT: ${{ secrets.HOSTINGER_FTP_PORT || vars.HOSTINGER_FTP_PORT || secrets.HOSTINGER_PORT || vars.HOSTINGER_PORT }}
         run: |
-          set -euo pipefail
-          if [ -z "${HOSTINGER_FTP_HOST:-}" ] || [ -z "${HOSTINGER_FTP_USER:-}" ]; then
+          set -uo pipefail
+          SUMMARY="${GITHUB_STEP_SUMMARY}"
+          {
+            echo "### WHMCS import diagnostics"
+            echo '```text'
+          } >> "${SUMMARY}"
+          if [ -z "${HOSTINGER_FTP_HOST:-}" ] || [ -z "${HOSTINGER_FTP_USER:-}" ] || [ -z "${HOSTINGER_FTP_PASSWORD:-}" ]; then
+            echo "FTP credentials not found in repository secrets/variables." >> "${SUMMARY}"
+            echo '```' >> "${SUMMARY}"
             echo "::error::FTP credentials not found in repository secrets/variables."
             exit 1
           fi
           FTP_PORT="$(printf '%s' "${HOSTINGER_FTP_PORT:-21}" | tr -d '[:space:]')"
-          export FTP_HOST HOSTINGER_FTP_USER HOSTINGER_FTP_PASSWORD FTP_PORT
+          [ -z "${FTP_PORT}" ] && FTP_PORT=21
+          echo "ftp configured=yes port=${FTP_PORT} (creds redacted)" >> "${SUMMARY}"
+          export HOSTINGER_FTP_PASSWORD
 
-          lftp_probe() {
-            lftp --env-password -u "${HOSTINGER_FTP_USER}" -p "${FTP_PORT}" "${HOSTINGER_FTP_HOST}" <<LFTP_EOF 2>/dev/null
+          lftp_cmd() {
+            lftp --env-password -u "${HOSTINGER_FTP_USER}" -p "${FTP_PORT}" "${HOSTINGER_FTP_HOST}" <<LFTP_EOF 2>&1
           set ssl:verify-certificate no
           set net:timeout 30
           set net:max-retries 3
-          cls -1 $1
+          set cmd:fail-exit yes
+          $1
+          bye
           LFTP_EOF
           }
 
+          # ---- diagnostics: what does the server actually contain? ----
+          for d in "/" "/public_html" "/domains"; do
+            echo "--- ls ${d}" >> "${SUMMARY}"
+            lftp_cmd "cls -1 '${d}'" 2>/dev/null | head -70 >> "${SUMMARY}" || echo "(listing failed)" >> "${SUMMARY}"
+          done
+          echo "--- glob *whmcs* / *.zip" >> "${SUMMARY}"
+            lftp_cmd "cls -1 /*whmcs* /public_html/*whmcs* /public_html/*.zip /domains/*/*/*whmcs* /domains/*/*/*/*whmcs* /domains/*/*/*.zip /domains/*/*/*/*.zip" 2>/dev/null | head -40 >> "${SUMMARY}" || true
+
+          # ---- locate the install ----
           FOUND=""
-          for CAND in "public_html/whmcs" "whmcs" "/public_html/whmcs" "/whmcs" "domains/remitova.co.ke/public_html/whmcs" "domains/*/public_html/whmcs"; do
-            OUT="$(lftp_probe "${CAND}/clientarea.php" || true)"
+          for CAND in "public_html/whmcs" "whmcs" "/public_html/whmcs" "/whmcs" "domains/remitova.co.ke/public_html/whmcs" "domains/remitova.co.ke/whmcs"; do
+            OUT="$(lftp_cmd "cls -1 '${CAND}/clientarea.php'" 2>/dev/null || true)"
             if printf '%s' "${OUT}" | grep -q "clientarea.php"; then
               FOUND="${CAND}"
               break
             fi
           done
           if [ -z "${FOUND}" ]; then
-            echo "::error::Could not locate whmcs/clientarea.php on the server. Top-level listing:"
-            lftp_probe "/" || true
+            echo "NO WHMCS source found at probed paths" >> "${SUMMARY}"
+            echo '```' >> "${SUMMARY}"
+            echo "::error::Could not locate whmcs/clientarea.php on the server (see step summary listing)."
             exit 1
           fi
-          echo "Found WHMCS at: /${FOUND}"
-          echo "Found WHMCS at: /\`${FOUND}\`" >> "${GITHUB_STEP_SUMMARY}"
+          echo "FOUND source: /${FOUND}" | tee -a "${SUMMARY}"
 
-          lftp --env-password -u "${HOSTINGER_FTP_USER}" -p "${FTP_PORT}" "${HOSTINGER_FTP_HOST}" <<LFTP_EOF
-          set ssl:verify-certificate no
-          set net:timeout 30
-          set net:max-retries 3
-          set cmd:fail-exit no
-          mirror --no-perms --no-umask --parallel=4 --overwrite --continue "/${FOUND}" "./whmcs-src"
-          bye
-          LFTP_EOF
-
-          test -f ./whmcs-src/clientarea.php
-          echo "File count: $(find ./whmcs-src -type f | wc -l)"
+          # ---- mirror (fail loudly, keep errors in the summary) ----
+          lftp_cmd "mirror --no-perms --no-umask --parallel=4 --overwrite --continue '/${FOUND}' './whmcs-src'" 2>/dev/null | tee /tmp/mirror.log | tail -6
+          RC=${PIPESTATUS[0]}
+          FILE_COUNT="$(find ./whmcs-src -type f 2>/dev/null | wc -l)"
+          echo "mirror exit=${RC} files=${FILE_COUNT}" >> "${SUMMARY}"
+          if [ "${RC}" != "0" ] || [ ! -f ./whmcs-src/clientarea.php ]; then
+            {
+              echo "--- mirror tail"
+              tail -40 /tmp/mirror.log 2>/dev/null || true
+              echo "--- local whmcs-src listing"
+              ls -la ./whmcs-src 2>/dev/null | head -40 || true
+              echo '```'
+            } >> "${SUMMARY}"
+            echo "::error::WHMCS mirror failed or incomplete (see step summary)."
+            exit 1
+          fi
+          echo '```' >> "${SUMMARY}"
+          echo "File count: ${FILE_COUNT}"
 
       - name: Pack and publish as Git blobs
         env:
@@ -79,6 +107,9 @@ jobs:
           tar czf whmcs-src.tar.gz whmcs-src
           ls -la whmcs-src.tar.gz
           split -b 50m whmcs-src.tar.gz whmcs-part-
+          echo "### WHMCS source blobs" >> "${GITHUB_STEP_SUMMARY}"
+          echo "| part | blob sha | bytes |" >> "${GITHUB_STEP_SUMMARY}"
+          echo "|---|---|---|" >> "${GITHUB_STEP_SUMMARY}"
           for f in whmcs-part-*; do
             base64 -w0 "${f}" > "${f}.b64"
             SHA="$(jq -n --rawfile c "${f}.b64" '{content:$c,encoding:"base64"}' | gh api repos/${{ github.repository }}/git/blobs --input - --jq .sha)"
@@ -86,4 +117,3 @@ jobs:
             echo "| \`${f}\` | \`${SHA}\` | $(stat -c%s "${f}") |" >> "${GITHUB_STEP_SUMMARY}"
             rm -f "${f}.b64"
           done
-          echo "### WHMCS source blobs" >> "${GITHUB_STEP_SUMMARY}"
