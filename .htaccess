@@ -60,6 +60,9 @@ ServerSignature Off
     RewriteCond %{QUERY_STRING} (\.\./|\.\.%2f|%2e%2e|<script|%3cscript|union(\s|%20)+(all(\s|%20)+)?select|base64_decode|php://|data://|expect://|/etc/passwd|/proc/self|\.env\b|globals\[|_request\[) [NC]
     RewriteRule .* - [F,L]
 
+    # TEMPORARY: PHP/ionCube diagnostic probe — delete together with rv-php-probe.php after diagnosis.
+    RewriteRule ^rv-php-probe\.php$ - [L]
+
     # Allow standalone server diagnostic script (self-locks with HTTP 403 once installed unless DETECT_TOKEN matches)
     RewriteRule ^detect\.php$ public/detect.php [L]
 
