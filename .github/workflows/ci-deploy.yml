@@ -7,11 +7,12 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
-# Serialize live deploys: overlapping FTP sessions starve each other (and any
-# concurrent FTP jobs) on the Hostinger account. One workflow run per ref at a
-# time; newer pending runs queue instead of colliding.
+# Serialize live FTP work: overlapping sessions starve each other (and any
+# concurrent FTP job) on the Hostinger account. One run per ref at a time;
+# newer pending runs queue instead of colliding. The import-whmcs workflow
+# uses the same group string so deploys and imports never overlap.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: hostinger-ftp-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:

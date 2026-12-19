@@ -8,6 +8,13 @@ name: Import WHMCS source from server (FTP pull)
 on:
   workflow_dispatch:
 
+# Share the FTP serialization group with ci-deploy (same string as that
+# workflow's group for refs/heads/main): Hostinger rejects/conflates
+# overlapping sessions, so exactly ONE FTP job may run at a time.
+concurrency:
+  group: hostinger-ftp-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -58,8 +65,8 @@ jobs:
           }
 
           # ---- canary: is the FTP connection usable at all? ----
-          CANARY="$(lftp_cmd "cls -1 '/'" 2>&1)"
-          CANARY_RC=$?
+          CANARY_RC=0
+          CANARY="$(lftp_cmd "cls -1 '/'" 2>&1)" || CANARY_RC=$?
           if [ "${CANARY_RC}" -ne 0 ] || [ -z "${CANARY}" ]; then
             {
               echo "--- CANARY FAILED: cannot list / over FTP (rc=${CANARY_RC})"
