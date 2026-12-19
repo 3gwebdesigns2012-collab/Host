@@ -540,6 +540,7 @@ jobs:
           fi
 
           echo "Syncing tracked app files via FTP (SSL=${SSL_MODE}, preserving .env, vendor/, public/uploads/ & storage runtime data)..."
+          set +e
           lftp_exec "mirror -R \
             --no-perms \
             --no-umask \
@@ -556,11 +557,24 @@ jobs:
             --exclude-glob tests/ \
             --exclude-glob public/storage \
             --exclude-glob storage/installed.lock \
-            '${STAGE_DIR}' '${TARGET_DIR}'"
+            '${STAGE_DIR}' '${TARGET_DIR}'" 2>&1 | tee /tmp/ftp_mirror_main.log
+          MIRROR_RC=${PIPESTATUS[0]}
+          set -e
+          if [ "${MIRROR_RC}" -ne 0 ]; then
+            echo "::warning::Main FTP mirror reported per-file errors (rc=${MIRROR_RC}); resumed files will be skipped on the next run."
+            { echo '### FTP mirror (main) — output tail'; echo '```'; tail -n 40 /tmp/ftp_mirror_main.log; echo '```'; } >> "${GITHUB_STEP_SUMMARY}"
+          fi
 
           echo "Uploading the ISP sub-application's isolated production autoloader..."
           lftp_exec "mkdir -p '${TARGET_DIR}/modules/isp-platform/vendor'"
-          lftp_exec "mirror -R --no-perms --no-umask --parallel=3 --overwrite --continue '${STAGE_DIR}/modules/isp-platform/vendor' '${TARGET_DIR}/modules/isp-platform/vendor'"
+          set +e
+          lftp_exec "mirror -R --no-perms --no-umask --parallel=3 --overwrite --continue '${STAGE_DIR}/modules/isp-platform/vendor' '${TARGET_DIR}/modules/isp-platform/vendor'" 2>&1 | tee /tmp/ftp_mirror_isp.log
+          ISP_RC=${PIPESTATUS[0]}
+          set -e
+          if [ "${ISP_RC}" -ne 0 ]; then
+            echo "::warning::ISP vendor mirror reported per-file errors (rc=${ISP_RC})."
+            { echo '### FTP mirror (isp vendor) — output tail'; echo '```'; tail -n 40 /tmp/ftp_mirror_isp.log; echo '```'; } >> "${GITHUB_STEP_SUMMARY}"
+          fi
 
           echo "Clearing stale compiled route/config/event/Blade caches so updates take effect immediately..."
           lftp --env-password -u "${FTP_USER}" -p "${FTP_PORT}" "${FTP_HOST}" <<LFTP_CLEAR
