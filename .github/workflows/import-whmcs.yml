@@ -52,6 +52,10 @@ jobs:
           [ -z "${FTP_PORT}" ] && FTP_PORT=21
           echo "ftp configured=yes port=${FTP_PORT} app_path='${HOSTINGER_APP_PATH:-unset}' (creds redacted)" >> "${SUMMARY}"
           export HOSTINGER_FTP_PASSWORD
+          # lftp --env-password reads LFTP_PASSWORD — without it lftp falls
+          # back to anonymous login and every command dies with 530.
+          LFTP_PASSWORD="$(printf '%s' "${HOSTINGER_FTP_PASSWORD}" | tr -d '\r\n')"
+          export LFTP_PASSWORD
 
           lftp_cmd() {
             lftp --env-password -u "${HOSTINGER_FTP_USER}" -p "${FTP_PORT}" "${HOSTINGER_FTP_HOST}" <<LFTP_EOF 2>&1
