@@ -187,7 +187,7 @@ class WhmcsIntegrationUnitTest extends TestCase
         }
     }
 
-    public function test_client_sso_endpoint_redirects_to_root_entry_with_token(): void
+    public function test_client_sso_renders_auto_post_form_with_mirrored_credential(): void
     {
         config([
             'whmcs.enabled' => true,
@@ -195,31 +195,50 @@ class WhmcsIntegrationUnitTest extends TestCase
             'whmcs.sso_entry' => 'https://remitova.co.ke/billing',
         ]);
 
-        $user = $this->makeUser();
+        Schema::create('tblclients', static function ($table): void {
+            $table->increments('id');
+            $table->string('firstname');
+            $table->string('lastname');
+            $table->string('email')->unique();
+            $table->text('password');
+            $table->integer('currency')->default(1);
+            $table->dateTime('datecreated')->nullable();
+        });
 
-        $response = $this->actingAs($user)->get('/account/whmcs');
+        try {
+            $user = $this->makeUser(['email' => 'sso_form@example.test', 'name' => 'Ada Lovelace']);
 
-        $response->assertRedirect();
-        $location = (string) $response->headers->get('Location');
-        self::assertStringStartsWith('https://remitova.co.ke/billing?sso_token=', $location);
-        self::assertStringNotContainsString('/whmcs/', $location);
+            $response = $this->actingAs($user)->get('/account/whmcs');
 
-        $token = parse_url($location, PHP_URL_QUERY);
-        parse_str((string) $token, $query);
-        $payload = app(SsoService::class)->validate((string) ($query['sso_token'] ?? ''));
-        self::assertIsArray($payload);
-        self::assertSame((int) $user->id, $payload['uid']);
-        self::assertSame('user', $payload['role']);
+            $response->assertOk();
+            $html = (string) $response->getContent();
+            self::assertStringContainsString('action="/login.php"', $html);
+            self::assertStringContainsString('name="username"', $html);
+            self::assertStringContainsString('sso_form@example.test', $html);
+            self::assertStringNotContainsString('/whmcs/', $html);
+
+            // Mirrored credential: plaintext on the user (encrypted cast),
+            // bcrypt hash in tblclients — the two must verify against each other.
+            $user->refresh();
+            self::assertNotEmpty($user->whmcs_password);
+            self::assertStringContainsString($user->whmcs_password, $html);
+            $hash = DB::table('tblclients')->where('email', 'sso_form@example.test')->value('password');
+            self::assertTrue(password_verify($user->whmcs_password, $hash));
+            self::assertSame($user->whmcs_client_id, DB::table('tblclients')->where('email', 'sso_form@example.test')->value('id'));
+        } finally {
+            Schema::drop('tblclients');
+        }
     }
 
-    public function test_client_sso_soft_lands_before_whmcs_handler_exists(): void
+    public function test_client_sso_soft_lands_before_whmcs_is_installed(): void
     {
         config([
             'whmcs.enabled' => true,
             'whmcs.sso_secret' => 'sso-secret-for-feature',
-            'whmcs.sso_entry' => '', // handler not deployed yet
+            'whmcs.sso_entry' => '',
         ]);
 
+        // No tblclients table in the test DB => pre-install state.
         $user = $this->makeUser();
 
         $response = $this->actingAs($user)->get('/account/whmcs');

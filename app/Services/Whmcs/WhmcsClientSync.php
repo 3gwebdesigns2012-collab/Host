@@ -4,6 +4,7 @@ namespace App\Services\Whmcs;
 
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Keeps the shared-database WHMCS client record in step with the Laravel
@@ -38,25 +39,47 @@ class WhmcsClientSync
             $firstname = $first !== null && $first !== '' ? $first : 'Customer';
             $lastname = $rest !== [] ? implode(' ', $rest) : '-';
 
+            // WHMCS client password: generated once, stored encrypted on the
+            // Laravel user and bcrypt-hashed into tblclients (TEXT column).
+            // Only (re)written when we generate it — WHMCS-side rotations are
+            // never clobbered by identity refreshes.
+            $password = $user->whmcs_password;
+            $generated = false;
+            if ($password === null || $password === '') {
+                $password = Str::random(18);
+                $generated = true;
+            }
+            $hash = password_hash($password, PASSWORD_BCRYPT);
+
             if ($existing !== null) {
+                $update = [
+                    'firstname' => $firstname,
+                    'lastname' => $lastname,
+                ];
+                if ($generated) {
+                    $update['password'] = $hash;
+                }
                 DB::table('tblclients')
                     ->where('id', $existing)
-                    ->update([
-                        'firstname' => $firstname,
-                        'lastname' => $lastname,
-                    ]);
+                    ->update($update);
 
-                return (int) $existing;
+                $clientId = (int) $existing;
+            } else {
+                $clientId = DB::table('tblclients')->insertGetId([
+                    'firstname' => $firstname,
+                    'lastname' => $lastname,
+                    'email' => $user->email,
+                    'password' => $hash,
+                    'currency' => $this->defaultCurrencyId(),
+                    'datecreated' => now()->format('Y-m-d H:i:s'),
+                ]);
             }
 
-            return DB::table('tblclients')->insertGetId([
-                'firstname' => $firstname,
-                'lastname' => $lastname,
-                'email' => $user->email,
-                'password' => bin2hex(random_bytes(16)), // random; login happens via SSO only
-                'currency' => $this->defaultCurrencyId(),
-                'datecreated' => now()->format('Y-m-d H:i:s'),
-            ]);
+            if ($generated) {
+                $user->forceFill(['whmcs_password' => $password])->saveQuietly();
+            }
+
+            return $clientId;
         } catch (\Throwable $e) {
             // Fail soft: WHMCS schema varies by version — never break Laravel
             // auth/portal flows because a client mirror row could not be written.

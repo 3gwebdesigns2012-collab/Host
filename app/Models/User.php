@@ -99,6 +99,7 @@ class User extends Authenticatable
 
     protected $hidden = [
         'password',
+        'whmcs_password',
         'remember_token',
         'two_factor_secret',
         'two_factor_backup_codes',
@@ -118,6 +119,8 @@ class User extends Authenticatable
             'last_login_at' => 'datetime',
             'last_seen_at' => 'datetime',
             'password' => 'hashed',
+            // WHMCS SSO credential — encrypted at rest, never exported.
+            'whmcs_password' => 'encrypted',
             'is_verified' => 'boolean',
             'is_banned' => 'boolean',
             'is_admin_created' => 'boolean',
