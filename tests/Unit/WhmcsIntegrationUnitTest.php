@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Services\Whmcs\SsoService;
 use App\Services\Whmcs\WhmcsCatalog;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 class WhmcsIntegrationUnitTest extends TestCase
@@ -17,7 +18,7 @@ class WhmcsIntegrationUnitTest extends TestCase
         config(['whmcs.sso_secret' => 'test-secret-for-unit']);
         $service = app(SsoService::class);
 
-        $user = User::factory()->create(['email' => 'sso@example.test']);
+        $user = $this->makeUser(['email' => 'sso@example.test']);
 
         $token = $service->issue($user, 'admin', 60);
         self::assertStringContainsString('.', $token);
@@ -45,6 +46,27 @@ class WhmcsIntegrationUnitTest extends TestCase
 
         $token = $service->issue($user, 'user', -5); // already expired
         self::assertNull($service->validate($token));
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     */
+    private function makeUser(array $overrides = []): User
+    {
+        static $seq = 0;
+        $seq++;
+
+        return User::create(array_merge([
+            'tenant_id' => 1,
+            'name' => 'SSO Test User '.$seq,
+            'email' => "sso_test_{$seq}@example.test",
+            'password' => Hash::make('Password#2026'),
+            'role' => 'user',
+            'status' => 'active',
+            'email_verified_at' => now(),
+            'account_verified_at' => now(),
+            'is_verified' => true,
+        ], $overrides));
     }
 
     public function test_catalog_fails_soft_when_disabled_or_tables_absent(): void
