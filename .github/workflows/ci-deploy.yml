@@ -281,42 +281,47 @@ jobs:
           ZIP="/home/runner/work/remitova-deploy-full.zip"
           # Every failure path emits an ::error:: annotation — job logs are
           # not fetchable by the agent (artifact CDN blocked), annotations are.
-          if ! python3 - "$ZIP" <<'PYEOF'
+          # The Git blob API rejects large request bodies (HTTP 422 "your
+          # input was too large" past ~50 MB), so split the ZIP into <=25 MB
+          # parts and publish each as its own unreachable blob. The agent
+          # reassembles from the per-part ::notice:: annotations (same
+          # pattern as import-whmcs.yml).
+          rm -rf /tmp/zip_parts && mkdir -p /tmp/zip_parts
+          split -b 25m -d -a 2 "$ZIP" /tmp/zip_parts/rvzip-
+          PART_SHAS=""
+          for P in /tmp/zip_parts/rvzip-*; do
+            PN=$(basename "$P")
+            PSZ=$(stat -c %s "$P")
+            python3 - "$P" <<'PYEOF'
           import base64, json, sys
           data = open(sys.argv[1], 'rb').read()
           with open('/tmp/blob_body.json', 'w') as fh:
               json.dump({'content': base64.b64encode(data).decode(), 'encoding': 'base64'}, fh)
-          print('zip bytes:', len(data))
           PYEOF
-          then
-            echo "::error::ZIP encode failed (python)"
-            exit 1
-          fi
-          set +e
-          SHA=$(gh api "repos/${{ github.repository }}/git/blobs" -X POST --input /tmp/blob_body.json --jq .sha 2>/tmp/gh_err.txt)
-          GH_RC=$?
-          set -e
-          if [ "$GH_RC" -ne 0 ]; then
-            ERR=$(tr -d '\r' < /tmp/gh_err.txt | tr '\n' ' ' | tail -c 400)
-            VERS=$(gh --version 2>&1 | head -1)
-            SZ=$(stat -c %s /tmp/blob_body.json 2>/dev/null || echo '?')
-            echo "::error::git/blobs POST failed rc=${GH_RC} body=${SZ}B gh={${VERS}} err={${ERR}}"
-            exit 1
-          fi
-          if [ -z "$SHA" ]; then
-            echo "::error::git/blobs POST returned empty sha"
-            exit 1
-          fi
-          echo "REMITOVA_ZIP_BLOB_SHA=${SHA}"
-          echo "::notice title=REMITOVA ZIP blob::REMITOVA_ZIP_BLOB_SHA=${SHA}"
+            set +e
+            PSHA=$(gh api "repos/${{ github.repository }}/git/blobs" -X POST --input /tmp/blob_body.json --jq .sha 2>/tmp/gh_err.txt)
+            GH_RC=$?
+            set -e
+            if [ "$GH_RC" -ne 0 ] || [ -z "$PSHA" ]; then
+              ERR=$(tr -d '\r' < /tmp/gh_err.txt | tr '\n' ' ' | tail -c 400)
+              echo "::error::blob part ${PN} failed rc=${GH_RC} size=${PSZ} err={${ERR}}"
+              exit 1
+            fi
+            echo "::notice title=REMITOVA ZIP part::ZIPPART ${PN} ${PSHA} ${PSZ}"
+            echo "- \`${PN}\` → \`${PSHA}\` (${PSZ} B)" >> "$GITHUB_STEP_SUMMARY"
+            PART_SHAS="${PART_SHAS}${PN}=${PSHA} "
+            rm -f /tmp/blob_body.json
+          done
+          echo "REMITOVA_ZIP_PARTS=${PART_SHAS}"
+          echo "::notice title=REMITOVA ZIP parts::REMITOVA_ZIP_PARTS=${PART_SHAS}"
+          echo "### REMITOVA_ZIP_PARTS" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`${PART_SHAS}\`" >> "$GITHUB_STEP_SUMMARY"
           if ! gh api -X POST "repos/${{ github.repository }}/commits/${{ github.sha }}/statuses" \
             -f state=success -f context=remitova/zip-blob \
-            -f description="REMITOVA_ZIP_BLOB_SHA=${SHA}" > /dev/null 2>&1; then
+            -f description="zip parts published as git blobs" > /dev/null 2>&1; then
             echo "::error::commit status POST failed for ${{ github.sha }} (context remitova/zip-blob)"
             exit 1
           fi
-          echo "### REMITOVA_ZIP_BLOB_SHA=${SHA}" >> "$GITHUB_STEP_SUMMARY"
-          rm -f /tmp/blob_body.json
 
   deploy-hostinger:
     name: Zero-Prompt Hostinger Deploy (SSH or FTP)
