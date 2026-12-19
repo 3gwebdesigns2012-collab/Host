@@ -95,13 +95,31 @@ ServerSignature Off
     RewriteCond %{DOCUMENT_ROOT}/whmcs -d
     RewriteRule ^(modules|includes|templates|assets)(/|$) whmcs/$1 [L,NC]
 
+    # TEMPORARY: root-based entry to the WHMCS web installer (one-shot Phase-1
+    # install; the rule self-inerts once install/ is removed after install).
+    # Remove this block once the install is complete.
+    RewriteCond %{DOCUMENT_ROOT}/whmcs/install/install.php -f
+    RewriteRule ^billing-setup/?$ whmcs/install/install.php [L,NC,QSA]
+    RewriteCond %{DOCUMENT_ROOT}/whmcs/install/install.php -f
+    RewriteRule ^billing-setup/(.+)$ whmcs/install/$1 [L,NC]
+
     # The WHMCS app directory itself is never browser-addressable: all access
     # is through the root mounts above (gateway callbacks arrive root-based).
     # Keyed on THE_REQUEST so internal rewrite targets (whmcs/...) still pass.
+    # Two rules (pure AND chains): deny /whmcs/* except the installer subtree,
+    # and deny the installer subtree itself once install/ is removed.
     RewriteCond %{THE_REQUEST} \s/whmcs[/\s?] [NC]
+    RewriteCond %{THE_REQUEST} !\s/whmcs/install [NC]
+    RewriteRule ^ - [F,L]
+    RewriteCond %{THE_REQUEST} \s/whmcs/install [NC]
+    RewriteCond %{DOCUMENT_ROOT}/whmcs/install/install.php !-f
     RewriteRule ^ - [F,L]
 
-    # Route all remaining requests cleanly into public/ when Hostinger docroot is the project root
+    # Route all remaining requests cleanly into public/ when Hostinger docroot
+    # is the project root. Never touch internal WHMCS rewrite targets
+    # (whmcs/...) — without this condition every WHMCS mount above would be
+    # re-routed to public/whmcs/... and 404.
+    RewriteCond %{REQUEST_URI} !^/whmcs/
     RewriteCond %{REQUEST_URI} !^/public/
     RewriteRule ^(.*)$ public/$1 [L]
 </IfModule>
