@@ -279,19 +279,31 @@ jobs:
         run: |
           set -euo pipefail
           ZIP="/home/runner/work/remitova-deploy-full.zip"
-          python3 - "$ZIP" <<'PYEOF'
+          # Every failure path emits an ::error:: annotation — job logs are
+          # not fetchable by the agent (artifact CDN blocked), annotations are.
+          if ! python3 - "$ZIP" <<'PYEOF'
           import base64, json, sys
           data = open(sys.argv[1], 'rb').read()
           with open('/tmp/blob_body.json', 'w') as fh:
               json.dump({'content': base64.b64encode(data).decode(), 'encoding': 'base64'}, fh)
           print('zip bytes:', len(data))
           PYEOF
-          SHA=$(gh api "repos/${{ github.repository }}/git/blobs" -X POST --input /tmp/blob_body.json --jq .sha)
+          then
+            echo "::error::ZIP encode failed (python)"
+            exit 1
+          fi
+          if ! SHA=$(gh api "repos/${{ github.repository }}/git/blobs" -X POST --input /tmp/blob_body.json --jq .sha 2>&1); then
+            echo "::error::git/blobs POST failed: ${SHA: -500}"
+            exit 1
+          fi
           echo "REMITOVA_ZIP_BLOB_SHA=${SHA}"
           echo "::notice title=REMITOVA ZIP blob::REMITOVA_ZIP_BLOB_SHA=${SHA}"
-          gh api -X POST "repos/${{ github.repository }}/commits/${{ github.sha }}/statuses" \
+          if ! gh api -X POST "repos/${{ github.repository }}/commits/${{ github.sha }}/statuses" \
             -f state=success -f context=remitova/zip-blob \
-            -f description="REMITOVA_ZIP_BLOB_SHA=${SHA}" > /dev/null
+            -f description="REMITOVA_ZIP_BLOB_SHA=${SHA}" > /dev/null 2>&1; then
+            echo "::error::commit status POST failed for ${{ github.sha }} (context remitova/zip-blob)"
+            exit 1
+          fi
           echo "### REMITOVA_ZIP_BLOB_SHA=${SHA}" >> "$GITHUB_STEP_SUMMARY"
           rm -f /tmp/blob_body.json
 
