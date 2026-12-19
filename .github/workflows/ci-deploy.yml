@@ -76,7 +76,7 @@ jobs:
             if [ "$rc" -ne 0 ]; then
               fail=1
               printf '%s\n' "$out" | head -5
-              echo "::error file=${f}::php -l exit ${rc} (124 = lint hang/timeout) — $(printf '%s' "$out" | tail -1 | head -c 200)"
+              echo "::error file=${f}::php -l exit ${rc} :: $(printf '%s' "$out" | tr '\n' '|' | head -c 340)"
             fi
           done < <(find app bootstrap config database routes tests -name '*.php' -print0)
           exit $fail
