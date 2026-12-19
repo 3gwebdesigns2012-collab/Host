@@ -42,7 +42,7 @@ class WhmcsIntegrationUnitTest extends TestCase
     {
         config(['whmcs.sso_secret' => 'test-secret-for-unit']);
         $service = app(SsoService::class);
-        $user = User::factory()->create();
+        $user = $this->makeUser();
 
         $token = $service->issue($user, 'user', -5); // already expired
         self::assertNull($service->validate($token));
