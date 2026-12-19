@@ -158,7 +158,7 @@ jobs:
           echo "::add-mask::${WHMCS_ADMIN_PASSWORD}"
 
           python3 - <<'PYEOF' 2>&1 | tee -a "$SUMMARY"
-          import os, re, json, urllib.parse, urllib.request, http.cookiejar
+          import os, re, json, urllib.parse, urllib.request, urllib.error, http.cookiejar
           import sys as _sys, traceback as _tb
           def _ex(_t, _v, _trace):
               print("::error::WALKER CRASH :: " + "".join(_tb.format_exception(_t, _v, _trace)).replace("\n", " | ")[:1500])
@@ -173,8 +173,13 @@ jobs:
           def fetch(url, data=None):
               if data is not None:
                   data = urllib.parse.urlencode(data, doseq=True).encode()
-              with OPENER.open(url, data=data, timeout=90) as r:
-                  return r.geturl(), r.read().decode("utf-8", "replace")
+              try:
+                  with OPENER.open(url, data=data, timeout=90) as r:
+                      return r.geturl(), r.read().decode("utf-8", "replace")
+              except urllib.error.HTTPError as e:
+                  body = e.read().decode("utf-8", "replace")
+                  print("::error::WALK HTTP %s on %s :: %s" % (e.code, url, body.replace("\n", " | ")[:600]))
+                  raise SystemExit(1)
 
           FILL = {}
           FILL["db_hostname"] = os.environ.get("DB_HOST", "localhost")
@@ -296,6 +301,7 @@ jobs:
                           break
                   if chosen:
                       log.append(f"  - no form; following link `{chosen}`")
+                      print(f"::notice::WALK step {step} :: following link {urllib.parse.urljoin(url, chosen)}", flush=True)
                       url, html = fetch(urllib.parse.urljoin(url, chosen))
                       continue
                   log.append("  - no form → wizard finished or rendered a status page.")
@@ -306,6 +312,7 @@ jobs:
               # because urljoin against /billing-setup would climb to the root.
               if action and not action.startswith(("/", "http://", "https://")):
                   target = urllib.parse.urljoin(SITE + "/whmcs/install/", action)
+              print(f"::notice::WALK step {step} :: form action=`{action or '(same)'}` :: POST target=`{target}` :: fields=`{', '.join(fnames[:30])}`", flush=True)
               before = url
               url, html = fetch(target, data)
               if url == before and step > 1 and "install" not in url:
