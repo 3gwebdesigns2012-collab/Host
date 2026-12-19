@@ -341,6 +341,8 @@ Route::middleware(['auth', 'not_banned', 'verified.account'])->group(function ()
     Route::prefix('account')->name('account.')->group(function () {
         Route::redirect('/dashboard', '/portal', 302)->name('dashboard');
         Route::get('/profile', [AccountController::class, 'profile'])->name('profile');
+        // One-login WHMCS handoff (root-based entry, never a /whmcs URL).
+        Route::get('/whmcs', [\App\Http\Controllers\WhmcsSsoController::class, 'client'])->name('whmcs');
         Route::put('/profile', [AccountController::class, 'updateProfile'])->name('profile.update');
         Route::get('/security', [AccountController::class, 'security'])->name('security');
         Route::put('/security/password', [AccountController::class, 'updatePassword'])->name('security.password');
@@ -381,6 +383,9 @@ Route::middleware(['auth', 'not_banned', 'verified.account'])->group(function ()
     Route::middleware(['role:admin,super_admin,superadmin,moderator,editor,support,support_staff,analyst', 'support.guard'])->prefix('admin')->name('admin.')->group(function () {
         Route::redirect('/', '/admin/remitova')->name('index');
         Route::redirect('/dashboard', '/admin/remitova')->name('dashboard');
+        // Straight SSO into the WHMCS admin — the only admin entry, never a
+        // /whmcs folder or tab (WHMCS-INTEGRATION.md §4).
+        Route::get('/billing', [\App\Http\Controllers\WhmcsSsoController::class, 'admin'])->name('billing');
         Route::get('/settings/payments', [AdminSettingsController::class, 'payments'])->name('settings.payments');
         Route::post('/settings/payments/gateway/{gateway}', [AdminSettingsController::class, 'updatePaymentGateway'])
             ->whereNumber('gateway')->name('settings.payments.gateway');

@@ -149,6 +149,16 @@ Retirement list (Laravel side, replaced by proxies): hosting order flow, domain 
   `config/whmcs.php`, `users.whmcs_client_id` migration,
   `App\Services\Whmcs\WhmcsCatalog`, `SsoService` (HMAC tokens),
   `WhmcsClientSync` (tblclients identity mirror), root `.htaccess` proxy.
+- **Integration batch 3 landed**: `LocalApiClient` (Local API, fail-soft),
+  `WhmcsSsoController` with `GET /account/whmcs` (client SSO) and
+  `GET /admin/billing` (admin straight-SSO — role middleware, never a folder
+  navigation), `UserWhmcsSyncObserver` (identity mirror on create/name/email
+  change, `saveQuietly` to avoid recursion), config/env for API credentials
+  and SSO entry points (empty entry ⇒ soft-land on Laravel until the
+  WHMCS-side handler ships with the imported source).
+- **Password push dropped by design**: mirrored users reach WHMCS only via
+  SSO (§4), so `tblclients.password` stays the random creation-time value and
+  is never a login path — no plaintext capture, no hashing-format coupling.
 - **CI serialisation**: `ci-deploy.yml` now has a per-ref `concurrency` group
   — overlapping FTP deploys were starving each other and any concurrent FTP
   job (import probes failed under contention).
