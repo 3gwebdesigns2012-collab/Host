@@ -9,7 +9,7 @@ jobs:
     steps:
       - name: Probe endpoints (status + body head)
         run: |
-          for p in / /rv-php-probe.php /billing-setup /billing-setup/install /clientarea.php "/whmcs/assets/css/all.min.css" "/whmcs/install/"; do
+          for p in / /rv-php-probe.php /admin-portal /login.php /clientarea.php /cart.php /billing-setup "/whmcs/assets/css/all.min.css"; do
             hdr=$(mktemp); body=$(mktemp)
             code=$(curl -sS -o "$body" -D "$hdr" -w "%{http_code}" --max-time 30 "https://remitova.co.ke${p}" 2>/tmp/curlerr || echo "ERR")
             loc=$(grep -i '^location:' "$hdr" | tr -d '\r' | head -1)
