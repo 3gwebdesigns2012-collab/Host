@@ -157,8 +157,12 @@ jobs:
           fi
           echo "::add-mask::${WHMCS_ADMIN_PASSWORD}"
 
-          python3 - <<'PYEOF' >> "$SUMMARY"
+          python3 - <<'PYEOF' 2>&1 | tee -a "$SUMMARY"
           import os, re, json, urllib.parse, urllib.request, http.cookiejar
+          import sys as _sys, traceback as _tb
+          def _ex(_t, _v, _trace):
+              print("::error::WALKER CRASH :: " + "".join(_tb.format_exception(_t, _v, _trace)).replace("\n", " | ")[:1500])
+          _sys.excepthook = _ex
 
           SITE = os.environ["SITE_URL"].rstrip("/")
           ENTRY = SITE + "/billing-setup"
@@ -284,6 +288,16 @@ jobs:
               fnames = [f["name"] for f in fields] if fields else []
               log.append(f"**step {step}** — {title}\n  - form action: `{action or '(same page)'}`\n  - fields: `{', '.join(fnames[:40]) or 'none'}`")
               if not fields:
+                  chosen = None
+                  for am in re.finditer(r'<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>', html, re.S | re.I):
+                      text = re.sub(r'<[^>]+>', '', am.group(2)).strip()
+                      if re.search(r'i\s+agree|begin installation|continue|next step|proceed', text, re.I) or 'step=' in am.group(1):
+                          chosen = am.group(1)
+                          break
+                  if chosen:
+                      log.append(f"  - no form; following link `{chosen}`")
+                      url, html = fetch(urllib.parse.urljoin(url, chosen))
+                      continue
                   log.append("  - no form → wizard finished or rendered a status page.")
                   break
               target, data = submit(url, action, fields, html)

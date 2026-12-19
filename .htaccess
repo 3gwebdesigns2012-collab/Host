@@ -112,6 +112,12 @@ ServerSignature Off
     RewriteCond %{DOCUMENT_ROOT}/whmcs/install/install.php -f
     RewriteRule ^billing-setup/(.+)$ whmcs/install/$1 [L,NC]
 
+    # TEMPORARY: the WHMCS installer emits root /install.php links (EULA step)
+    # while SystemURL = site root. Mount natively so those links resolve.
+    # Remove this rule once the install is complete.
+    RewriteCond %{DOCUMENT_ROOT}/whmcs/install/install.php -f
+    RewriteRule ^install\.php$ whmcs/install/install.php [L,NC,QSA]
+
     # The WHMCS app directory itself is never browser-addressable: all access
     # is through the root mounts above (gateway callbacks arrive root-based).
     # Keyed on THE_REQUEST so internal rewrite targets (whmcs/...) still pass.
