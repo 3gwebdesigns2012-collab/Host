@@ -26,9 +26,11 @@ jobs:
           HOSTINGER_FTP_USER: ${{ secrets.HOSTINGER_FTP_USER || vars.HOSTINGER_FTP_USER || secrets.HOSTINGER_FTP_USERNAME || vars.HOSTINGER_FTP_USERNAME }}
           HOSTINGER_FTP_PASSWORD: ${{ vars.HOSTINGER_FTP_PASSWORD || secrets.HOSTINGER_FTP_PASSWORD || secrets.HOSTINGER_FTP_PASS || vars.HOSTINGER_FTP_PASS }}
           HOSTINGER_FTP_PORT: ${{ secrets.HOSTINGER_FTP_PORT || vars.HOSTINGER_FTP_PORT || secrets.HOSTINGER_PORT || vars.HOSTINGER_PORT }}
+          HOSTINGER_APP_PATH: ${{ vars.HOSTINGER_APP_PATH || secrets.HOSTINGER_APP_PATH || vars.HOSTINGER_FTP_APP_PATH || secrets.HOSTINGER_FTP_APP_PATH }}
         run: |
           set -uo pipefail
           SUMMARY="${GITHUB_STEP_SUMMARY}"
+          trap 'cp "${SUMMARY}" /tmp/diag.txt 2>/dev/null || true' EXIT
           {
             echo "### WHMCS import diagnostics"
             echo '```text'
@@ -41,31 +43,51 @@ jobs:
           fi
           FTP_PORT="$(printf '%s' "${HOSTINGER_FTP_PORT:-21}" | tr -d '[:space:]')"
           [ -z "${FTP_PORT}" ] && FTP_PORT=21
-          echo "ftp configured=yes port=${FTP_PORT} (creds redacted)" >> "${SUMMARY}"
+          echo "ftp configured=yes port=${FTP_PORT} app_path='${HOSTINGER_APP_PATH:-unset}' (creds redacted)" >> "${SUMMARY}"
           export HOSTINGER_FTP_PASSWORD
 
           lftp_cmd() {
             lftp --env-password -u "${HOSTINGER_FTP_USER}" -p "${FTP_PORT}" "${HOSTINGER_FTP_HOST}" <<LFTP_EOF 2>&1
           set ssl:verify-certificate no
-          set net:timeout 30
-          set net:max-retries 3
+          set net:timeout 25
+          set net:max-retries 2
           set cmd:fail-exit yes
           $1
           bye
           LFTP_EOF
           }
 
+          # ---- canary: is the FTP connection usable at all? ----
+          if ! CANARY="$(lftp_cmd "cls -1 '/'" 2>/dev/null)" || [ -z "${CANARY}" ]; then
+            {
+              echo "--- CANARY FAILED: cannot list / over FTP"
+              echo "${CANARY:-<empty output>}"
+              echo '```'
+            } >> "${SUMMARY}"
+            echo "::error::FTP connection/list failed (not a missing-file issue). See summary."
+            exit 1
+          fi
+          echo "--- CANARY ls /" >> "${SUMMARY}"
+          printf '%s\n' "${CANARY}" | head -70 >> "${SUMMARY}"
+
           # ---- diagnostics: what does the server actually contain? ----
-          for d in "/" "/public_html" "/domains"; do
+          for d in "/public_html" "/domains" "/home"; do
             echo "--- ls ${d}" >> "${SUMMARY}"
-            lftp_cmd "cls -1 '${d}'" 2>/dev/null | head -70 >> "${SUMMARY}" || echo "(listing failed)" >> "${SUMMARY}"
+            lftp_cmd "cls -1 '${d}'" 2>/dev/null | head -70 >> "${SUMMARY}" || echo "(listing failed or empty)" >> "${SUMMARY}"
           done
           echo "--- glob *whmcs* / *.zip" >> "${SUMMARY}"
-            lftp_cmd "cls -1 /*whmcs* /public_html/*whmcs* /public_html/*.zip /domains/*/*/*whmcs* /domains/*/*/*/*whmcs* /domains/*/*/*.zip /domains/*/*/*/*.zip" 2>/dev/null | head -40 >> "${SUMMARY}" || true
+          lftp_cmd "cls -1 /*whmcs* /public_html/*whmcs* /public_html/*.zip /domains/*/*/*whmcs* /domains/*/*/*/*whmcs* /domains/*/*/*.zip /domains/*/*/*/*.zip" 2>/dev/null | head -40 >> "${SUMMARY}" || true
 
-          # ---- locate the install ----
+          # ---- locate the install (configured app path first, like the deploy) ----
           FOUND=""
-          for CAND in "public_html/whmcs" "whmcs" "/public_html/whmcs" "/whmcs" "domains/remitova.co.ke/public_html/whmcs" "domains/remitova.co.ke/whmcs"; do
+          CANDS=()
+          if [ -n "${HOSTINGER_APP_PATH:-}" ]; then
+            APP_BASE="${HOSTINGER_APP_PATH#/}"
+            CANDS+=("${APP_BASE%/}/whmcs")
+          fi
+          CANDS+=("public_html/whmcs" "whmcs" "/public_html/whmcs" "/whmcs" "domains/remitova.co.ke/public_html/whmcs" "domains/remitova.co.ke/whmcs")
+          for CAND in "${CANDS[@]}"; do
+            echo "--- probe ${CAND}/clientarea.php" >> "${SUMMARY}"
             OUT="$(lftp_cmd "cls -1 '${CAND}/clientarea.php'" 2>/dev/null || true)"
             if printf '%s' "${OUT}" | grep -q "clientarea.php"; then
               FOUND="${CAND}"
@@ -98,6 +120,14 @@ jobs:
           fi
           echo '```' >> "${SUMMARY}"
           echo "File count: ${FILE_COUNT}"
+
+      - name: Upload diagnostics artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: whmcs-import-diagnostics
+          path: /tmp/diag.txt
+          if-no-files-found: ignore
 
       - name: Pack and publish as Git blobs
         env:
