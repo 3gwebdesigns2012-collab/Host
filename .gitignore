@@ -35,3 +35,10 @@ Thumbs.db
 !/storage/framework/sessions/.gitkeep
 !/storage/framework/testing/.gitkeep
 !/storage/framework/views/.gitkeep
+
+# WHMCS source import artifacts (pulled from the server; never committed —
+# ionCube-encoded vendor code + licensing; see WHMCS-INTEGRATION.md)
+/whmcs-src/
+/whmcs-src.tar.gz
+/whmcs-part-*
+/whmcs-*.b64
