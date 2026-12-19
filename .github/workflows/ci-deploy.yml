@@ -67,7 +67,19 @@ jobs:
           php -l public/detect.php
 
       - name: PHP Syntax Lint across all .php files
-        run: find app bootstrap config database routes tests -name '*.php' -print0 | xargs -0 -n1 php -l
+        run: |
+          set +e
+          fail=0
+          while IFS= read -r -d '' f; do
+            out="$(timeout 20 php -l "$f" 2>&1)"
+            rc=$?
+            if [ "$rc" -ne 0 ]; then
+              fail=1
+              printf '%s\n' "$out" | head -5
+              echo "::error file=${f}::php -l exit ${rc} (124 = lint hang/timeout) — $(printf '%s' "$out" | tail -1 | head -c 200)"
+            fi
+          done < <(find app bootstrap config database routes tests -name '*.php' -print0)
+          exit $fail
 
       - name: Validate composer.json
         run: composer validate --no-check-publish
