@@ -650,6 +650,32 @@ jobs:
             echo "::warning::Cache-clear over FTP failed (transient); caches will refresh on next ping."
           fi
 
+          # Root vendor/ on the host is mirror-excluded, but vendor/composer/
+          # platform_check.php gates the RUNTIME PHP range. Push the freshly
+          # built file so the server matches the relaxed ^8.2 requirement —
+          # required BEFORE switching the domain to PHP 8.2 (WHMCS 8.8's
+          # files are ionCube-encoded for PHP 8.1; the 8.2 loader accepts
+          # them, the 8.3 loader does not). Hard-fails: switching PHP
+          # without this file would 500 the whole site.
+          if [ ! -f vendor/composer/platform_check.php ]; then
+            echo "::error::vendor/composer/platform_check.php missing from the build — cannot publish the PHP range."
+            exit 1
+          fi
+          PUSH_OK=""
+          for attempt in 1 2 3; do
+            if lftp_exec "mkdir -p '${TARGET_DIR}/vendor/composer' && put 'vendor/composer/platform_check.php' platform_check.php"; then
+              PUSH_OK=yes
+              break
+            fi
+            echo "::warning::platform_check.php push attempt ${attempt} failed; retrying in 10s."
+            sleep 10
+          done
+          if [ -z "${PUSH_OK}" ]; then
+            echo "::error::platform_check.php push failed after 3 attempts — do NOT switch the domain's PHP version until a deploy succeeds."
+            exit 1
+          fi
+          echo "::notice::platform_check.php pushed to the server (PHP range follows composer.json)."
+
           rm -rf "${STAGE_DIR}"
           echo "::notice::Hostinger FTP deploy succeeded (SSL=${SSL_MODE})."
 
