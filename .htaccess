@@ -63,6 +63,44 @@ ServerSignature Off
     # Allow standalone server diagnostic script (self-locks with HTTP 403 once installed unless DETECT_TOKEN matches)
     RewriteRule ^detect\.php$ public/detect.php [L]
 
+    # =========================================================================
+    # WHMCS backend proxy — ONE main website (see WHMCS-INTEGRATION.md).
+    # SystemURL = site root, so every user-facing and generated URL stays
+    # root-based; the browser is never sent to a /whmcs path. The WHMCS app
+    # itself lives in ./whmcs (not web-linked, denied below to browsers).
+    # Every mount is gated on the target file existing so Laravel keeps
+    # serving its own pages until (and unless) WHMCS is installed here.
+    # =========================================================================
+
+    # Pretty mounts: Laravel-facing names that hand the request to WHMCS.
+    # Only requirement-driven flips (packages/cart, domains, admin SSO).
+    # Laravel keeps /checkout, /support, /invoices, /account, /knowledgebase,
+    # /affiliates, /announcements — WHMCS in-app navigation uses the native
+    # root endpoints below instead, so both systems coexist without conflict.
+    RewriteCond %{DOCUMENT_ROOT}/whmcs/cart.php -f
+    RewriteRule ^(hosting|cart)/?$ whmcs/cart.php [L,NC,QSA]
+    RewriteCond %{DOCUMENT_ROOT}/whmcs/domainchecker.php -f
+    RewriteRule ^domains/?$ whmcs/domainchecker.php [L,NC,QSA]
+    # Admin straight-SSO landing: root-based URL, never a folder navigation.
+    RewriteCond %{DOCUMENT_ROOT}/whmcs/admin.php -f
+    RewriteRule ^admin-portal/?$ whmcs/admin.php [L,NC,QSA]
+
+    # Native WHMCS endpoints at root (in-app links, gateway IPN/callbacks,
+    # password reset). Root-relative because SystemURL = site root.
+    RewriteCond %{DOCUMENT_ROOT}/whmcs/clientarea.php -f
+    RewriteRule ^((cart|order|upgrade|domainchecker|viewcart|displaycart|complete|viewinvoice|invoices|clientarea|submitticket|supporttickets|knowledgebase|announcements|affiliates|logout|login|register|reset|resetpassword|verify|modulefunctions|dologin|checkdate)\.php)$ whmcs/$1 [L,NC]
+
+    # WHMCS shared resources at root (modules = gateways/IPN, includes, theme
+    # templates, assets). Laravel has no root-level modules/includes/templates.
+    RewriteCond %{DOCUMENT_ROOT}/whmcs -d
+    RewriteRule ^(modules|includes|templates|assets)(/|$) whmcs/$1 [L,NC]
+
+    # The WHMCS app directory itself is never browser-addressable: all access
+    # is through the root mounts above (gateway callbacks arrive root-based).
+    # Keyed on THE_REQUEST so internal rewrite targets (whmcs/...) still pass.
+    RewriteCond %{THE_REQUEST} \s/whmcs[/\s?] [NC]
+    RewriteRule ^ - [F,L]
+
     # Route all remaining requests cleanly into public/ when Hostinger docroot is the project root
     RewriteCond %{REQUEST_URI} !^/public/
     RewriteRule ^(.*)$ public/$1 [L]
