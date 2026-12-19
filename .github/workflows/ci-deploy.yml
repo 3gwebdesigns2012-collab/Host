@@ -685,12 +685,13 @@ jobs:
             exit 1
           fi
           PUSH_OK=""
+          PUSH_ERR=/tmp/pc/push_err.txt
           for attempt in 1 2 3; do
-            if lftp_exec "put '/tmp/pc/platform_check.php' '${TARGET_DIR%/}/vendor/composer/platform_check.php'"; then
+            if lftp_exec "cd '${TARGET_DIR}'; put '/tmp/pc/platform_check.php' vendor/composer/platform_check.php" 2>"${PUSH_ERR}"; then
               PUSH_OK=yes
               break
             fi
-            echo "::warning::platform_check.php push attempt ${attempt} failed; retrying in 10s."
+            echo "::warning::platform_check.php push attempt ${attempt} failed: $(tr '\n' '|' <"${PUSH_ERR}" 2>/dev/null | head -c 300); retrying in 10s."
             sleep 10
           done
           if [ -z "${PUSH_OK}" ]; then
