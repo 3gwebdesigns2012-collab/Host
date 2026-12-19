@@ -32,7 +32,9 @@ class WhmcsClientSync
                 ->value('id');
 
             $name = trim((string) ($user->name ?? ''));
-            [$first, ...$rest] = array_filter(explode(' ', $name), static fn (string $p): bool => $p !== '');
+            $parts = array_values(array_filter(explode(' ', $name), static fn (string $p): bool => $p !== ''));
+            $first = $parts[0] ?? null;
+            $rest = array_slice($parts, 1);
             $firstname = $first !== null && $first !== '' ? $first : 'Customer';
             $lastname = $rest !== [] ? implode(' ', $rest) : '-';
 
