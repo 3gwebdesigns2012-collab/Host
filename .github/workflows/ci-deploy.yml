@@ -292,8 +292,19 @@ jobs:
             echo "::error::ZIP encode failed (python)"
             exit 1
           fi
-          if ! SHA=$(gh api "repos/${{ github.repository }}/git/blobs" -X POST --input /tmp/blob_body.json --jq .sha 2>&1); then
-            echo "::error::git/blobs POST failed: ${SHA: -500}"
+          set +e
+          SHA=$(gh api "repos/${{ github.repository }}/git/blobs" -X POST --input /tmp/blob_body.json --jq .sha 2>/tmp/gh_err.txt)
+          GH_RC=$?
+          set -e
+          if [ "$GH_RC" -ne 0 ]; then
+            ERR=$(tr -d '\r' < /tmp/gh_err.txt | tr '\n' ' ' | tail -c 400)
+            VERS=$(gh --version 2>&1 | head -1)
+            SZ=$(stat -c %s /tmp/blob_body.json 2>/dev/null || echo '?')
+            echo "::error::git/blobs POST failed rc=${GH_RC} body=${SZ}B gh={${VERS}} err={${ERR}}"
+            exit 1
+          fi
+          if [ -z "$SHA" ]; then
+            echo "::error::git/blobs POST returned empty sha"
             exit 1
           fi
           echo "REMITOVA_ZIP_BLOB_SHA=${SHA}"
