@@ -692,6 +692,35 @@ SNIP;
             $check = $C::table('tblconfiguration')->where('setting', 'SystemURL')->first();
             $log('  now SystemURL = ' . $check->value);
             $log('SYSURL-DONE');
+        } elseif ($stage === 'baseurl') {
+            $log('  SystemURL row = [' . $C::table('tblconfiguration')->where('setting', 'SystemURL')->value('value') . ']');
+            $cls = 'WHMCS\\Utility\\Environment\\WebHelper';
+            $log('  WebHelper exists = ' . (class_exists($cls) ? 'yes' : 'no'));
+            if (class_exists($cls)) {
+                try {
+                    $log('  getBaseUrl() = [' . $cls::getBaseUrl() . ']');
+                } catch (\Throwable $e) {
+                    $log('  getBaseUrl ERR ' . $e->getMessage());
+                }
+                foreach ((new \ReflectionClass($cls))->getMethods(\ReflectionMethod::IS_STATIC) as $m) {
+                    $log('  static method: ' . $m->getName() . '(' . $m->getNumberOfParameters() . ' params)');
+                }
+            }
+            $ch = curl_init();
+            curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => 1, CURLOPT_FOLLOWLOCATION => 0, CURLOPT_TIMEOUT => 15, CURLOPT_USERAGENT => 'rv-probe']);
+            foreach ([
+                'https://remitova.co.ke/index.php?rp=/login' => 'root-rp',
+                'https://remitova.co.ke/cart.php?rvcb=base' => 'root-cart',
+                'https://remitova.co.ke/whmcs/index.php?rp=/store/1' => 'whmcs-rp',
+            ] as $u => $tag) {
+                curl_setopt($ch, CURLOPT_URL, $u);
+                $b = (string) curl_exec($ch);
+                $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                $loc = (string) curl_getinfo($ch, CURLINFO_REDIRECT_URL);
+                $log('  ' . $tag . ' => st=' . $code . ' loc=' . ($loc ?: '-') . ' len=' . strlen($b) . ' whmcs_links=' . substr_count($b, '/whmcs/'));
+            }
+            curl_close($ch);
+            $log('BASEURL-DONE');
         } elseif ($stage === 'ssotest') {
             // End-to-end admin SSO probe without a Laravel session: mint a
             // valid token ourselves, hit the handler, then reuse the cookies
