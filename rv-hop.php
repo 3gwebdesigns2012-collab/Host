@@ -1,9 +1,8 @@
 <?php
-// rv-hop v11 — WHMCS config driver: bootstraps WHMCS directly (require init.php),
-// runs a config stage with full DB access, and reads back results.
-// Trigger stage: /rv-hop.php?k=<token>&rvstage=<diag|captcha|verify>
-// Read results:  /rv-hop.php?k=<token>
-// DELETE at cleanup.
+// rv-hop v12 — WHMCS config driver: bootstraps WHMCS (require init.php), runs
+// config stages with full DB + localAPI access. DELETE at cleanup.
+// Stage: /rv-hop.php?k=<token>&rvstage=<diag|captcha|currency|products|discover|tlds|verify|raw>
+// Read:  /rv-hop.php?k=<token>
 ob_start();
 header('Content-Type: text/plain');
 $q = $_GET;
@@ -15,6 +14,7 @@ if (!isset($q['k']) || !hash_equals($tok, (string) $q['k'])) {
 }
 
 $resultFile = sys_get_temp_dir() . '/rv-setup.result';
+$rvAdmin = 'remitova';
 
 if (isset($q['rvstage'])) {
     $stage = (string) $q['rvstage'];
@@ -24,7 +24,7 @@ if (isset($q['rvstage'])) {
     $log = function ($msg) use ($resultFile) {
         file_put_contents($resultFile, $msg . "\n", FILE_APPEND);
     };
-    $log('== STAGE ' . date('c') . ' ' . $stage . ' (init-bootstrap) ==');
+    $log('== STAGE ' . date('c') . ' ' . $stage . ' ==');
     try {
         chdir(__DIR__ . '/whmcs');
         require __DIR__ . '/whmcs/init.php';
@@ -32,104 +32,197 @@ if (isset($q['rvstage'])) {
             throw new RuntimeException('Capsule not available after init');
         }
         $log('bootstrap OK');
+        $C = 'WHMCS\\Database\\Capsule';
+
         if ($stage === 'diag') {
-            $log('-- captcha config --');
-            foreach (WHMCS\Database\Capsule::table('tblconfiguration')->where('setting', 'like', '%aptcha%')->get(['setting', 'value']) as $r) {
-                $log('  ' . $r->setting . ' = ' . $r->value);
+            foreach ($C::table('tblconfiguration')->where('setting', 'like', '%aptcha%')->get(['setting', 'value']) as $r) {
+                $log('  cfg ' . $r->setting . ' = ' . $r->value);
             }
-            $log('-- currencies --');
-            foreach (WHMCS\Database\Capsule::table('tblcurrencies')->get() as $c) {
-                $log('  #' . $c->id . ' ' . $c->code . ' ' . $c->prefix . ' default=' . $c->default . ' rate=' . $c->rate);
+            foreach ($C::table('tblcurrencies')->get() as $c) {
+                $log('  cur #' . $c->id . ' ' . $c->code . ' default=' . $c->default);
             }
-            $log('-- product groups --');
-            foreach (WHMCS\Database\Capsule::table('tblproductgroups')->get() as $g) {
-                $log('  #' . $g->id . ' ' . $g->groupname . ' hidden=' . $g->hidden);
-            }
-            $log('-- products --');
-            foreach (WHMCS\Database\Capsule::table('tblproducts')->get(['id', 'gid', 'type', 'name', 'hidden']) as $p) {
-                $log('  #' . $p->id . ' gid=' . $p->gid . ' ' . $p->type . ' ' . $p->name . ' hidden=' . $p->hidden);
-            }
-            $log('-- domain tables --');
-            foreach (WHMCS\Database\Capsule::select("SHOW TABLES LIKE '%domain%'") as $row) {
-                $log('  table: ' . reset($row));
-            }
-            $log('-- tbldomainpricing --');
-            try {
-                foreach (WHMCS\Database\Capsule::select('SHOW COLUMNS FROM tbldomainpricing') as $col) {
-                    $log('  col: ' . $col->Field . ' ' . $col->Type);
-                }
-                foreach (WHMCS\Database\Capsule::table('tbldomainpricing')->limit(20)->get() as $d) {
-                    $log('  row: ' . json_encode($d));
-                }
-            } catch (\Exception $e) {
-                $log('  tbldomainpricing: ' . $e->getMessage());
-            }
-            $log('-- domain/registrar config --');
-            foreach (WHMCS\Database\Capsule::table('tblconfiguration')->where('setting', 'like', '%omain%')->get(['setting', 'value']) as $r) {
-                $log('  ' . $r->setting . ' = ' . $r->value);
-            }
-            foreach (WHMCS\Database\Capsule::table('tblconfiguration')->where('setting', 'like', '%egistrar%')->get(['setting', 'value']) as $r) {
-                $log('  ' . $r->setting . ' = ' . $r->value);
-            }
+            $log('  groups=' . $C::table('tblproductgroups')->count() . ' products=' . $C::table('tblproducts')->count());
+            $log('  domainpricing rows=' . $C::table('tbldomainpricing')->count());
             $log('DIAG-DONE');
         } elseif ($stage === 'captcha') {
-            $targets = ['CaptchaSettingFormDomainChecker', 'CaptchaSettingFormOrder', 'CaptchaSettingFormDomainLookup'];
-            $found = 0;
-            foreach ($targets as $key) {
-                $row = WHMCS\Database\Capsule::table('tblconfiguration')->where('setting', $key)->first();
-                if ($row) {
-                    WHMCS\Database\Capsule::table('tblconfiguration')->where('setting', $key)->update(['value' => 'none']);
-                    $log('  set ' . $key . ' = none (was ' . $row->value . ')');
-                    $found++;
+            $row = $C::table('tblconfiguration')->where('setting', 'CaptchaSetting')->first();
+            $log('  CaptchaSetting was: ' . ($row->value ?? '<missing>'));
+            if ($row) {
+                $C::table('tblconfiguration')->where('setting', 'CaptchaSetting')->update(['value' => 'off']);
+            }
+            $row2 = $C::table('tblconfiguration')->where('setting', 'ReCAPTCHAForms')->first();
+            $log('  ReCAPTCHAForms: ' . ($row2->value ?? '<missing>'));
+            $log('  now: ' . $C::table('tblconfiguration')->where('setting', 'CaptchaSetting')->value('value'));
+            $log('CAPTCHA-DONE');
+        } elseif ($stage === 'currency') {
+            $exists = $C::table('tblcurrencies')->where('code', 'KES')->first();
+            if (!$exists) {
+                $cols = [];
+                foreach ($C::select('SHOW COLUMNS FROM tblcurrencies') as $col) {
+                    $cols[] = $col->Field;
+                }
+                $want = ['code' => 'KES', 'prefix' => 'KSh ', 'suffix' => '', 'rate' => 129.00000, 'default' => 1, 'auto' => 0, 'format' => 1];
+                $ins = array_intersect_key($want, array_flip($cols));
+                $C::table('tblcurrencies')->insert($ins);
+                $log('  inserted KES with: ' . json_encode($ins));
+            } else {
+                $log('  KES already exists #' . $exists->id);
+            }
+            $C::table('tblcurrencies')->where('code', '!=', 'KES')->update(['default' => 0]);
+            $C::table('tblcurrencies')->where('code', 'KES')->update(['default' => 1, 'rate' => 129.00000]);
+            foreach ($C::table('tblcurrencies')->get() as $c) {
+                $log('  cur #' . $c->id . ' ' . $c->code . ' default=' . $c->default . ' rate=' . $c->rate);
+            }
+            $log('CURRENCY-DONE');
+        } elseif ($stage === 'products') {
+            $kes = $C::table('tblcurrencies')->where('code', 'KES')->first();
+            if (!$kes) {
+                throw new RuntimeException('KES currency missing — run currency stage first');
+            }
+            $kesId = (int) $kes->id;
+            $gid = null;
+            $grp = $C::table('tblproductgroups')->where('groupname', 'Web Hosting')->first();
+            if ($grp) {
+                $gid = (int) $grp->id;
+                $log('  group exists #' . $gid);
+            } else {
+                $res = localAPI('AddProductGroup', ['groupname' => 'Web Hosting'], $rvAdmin);
+                $log('  AddProductGroup: ' . json_encode($res));
+                if (($res['result'] ?? '') === 'success') {
+                    $gid = (int) ($res['group_id'] ?? 0);
                 }
             }
-            foreach (WHMCS\Database\Capsule::table('tblconfiguration')->where('setting', 'like', 'CaptchaSettingForm%')->get(['setting', 'value']) as $r) {
-                $log('  present: ' . $r->setting . ' = ' . $r->value);
+            if (!$gid) {
+                $g2 = $C::table('tblproductgroups')->where('groupname', 'Web Hosting')->first();
+                $gid = $g2 ? (int) $g2->id : 0;
             }
-            $log('CAPTCHA-DONE found=' . $found);
-        } elseif ($stage === 'verify') {
-            foreach (WHMCS\Database\Capsule::table('tblconfiguration')->where('setting', 'like', 'CaptchaSettingForm%')->get(['setting', 'value']) as $r) {
-                $log('  ' . $r->setting . ' = ' . $r->value);
+            if (!$gid) {
+                throw new RuntimeException('no product group');
             }
-            foreach (WHMCS\Database\Capsule::table('tblproductgroups')->get() as $g) {
-                $log('  group #' . $g->id . ' ' . $g->groupname);
+            $plans = [
+                ['Starter', 299],
+                ['Business', 599],
+                ['Pro', 999],
+            ];
+            foreach ($plans as [$name, $price]) {
+                $exists = $C::table('tblproducts')->where('name', $name)->where('gid', $gid)->first();
+                if ($exists) {
+                    $log('  product exists: ' . $name . ' #' . $exists->id);
+                    continue;
+                }
+                $res = localAPI('AddProduct', [
+                    'type' => 'hosting',
+                    'gid' => $gid,
+                    'name' => $name,
+                    'hidden' => '0',
+                    'pricing' => [$kesId => ['monthly' => number_format($price, 2, '.', '')]],
+                ], $rvAdmin);
+                $log('  AddProduct ' . $name . ': ' . json_encode($res));
             }
-            foreach (WHMCS\Database\Capsule::table('tblproducts')->get(['id', 'gid', 'name', 'hidden']) as $p) {
+            foreach ($C::table('tblproducts')->get(['id', 'gid', 'name', 'hidden']) as $p) {
                 $log('  product #' . $p->id . ' gid=' . $p->gid . ' ' . $p->name . ' hidden=' . $p->hidden);
             }
-            try {
-                foreach (WHMCS\Database\Capsule::table('tbldomainpricing')->limit(30)->get() as $d) {
-                    $log('  tld: ' . json_encode($d));
+            foreach ($C::table('tblproductpricing')->get() as $pr) {
+                $log('  price #' . $pr->productid . ' cur=' . $pr->currencyid . ' monthly=' . $pr->monthly);
+            }
+            $log('PRODUCTS-DONE');
+        } elseif ($stage === 'discover') {
+            foreach (['%pricing%', '%tld%', '%lookup%'] as $pat) {
+                foreach ($C::select('SHOW TABLES LIKE ' . $C::getConnection()->getPdo()->quote($pat)) as $row) {
+                    $t = reset($row);
+                    $log('  table: ' . $t);
+                    try {
+                        $cols = [];
+                        foreach ($C::select('SHOW COLUMNS FROM `' . $t . '`') as $col) {
+                            $cols[] = $col->Field . ':' . $col->Type;
+                        }
+                        $log('    cols: ' . implode(', ', $cols));
+                        $log('    rows: ' . $C::table($t)->count());
+                    } catch (\Exception $e) {
+                        $log('    err: ' . $e->getMessage());
+                    }
                 }
-            } catch (\Exception $e) {
-                $log('  tbldomainpricing: ' . $e->getMessage());
+            }
+            $log('DISCOVER-DONE');
+        } elseif ($stage === 'tlds') {
+            $tlds = ['.ke' => 999, '.co.ke' => 999, '.com' => 1200, '.net' => 1400, '.org' => 1300, '.africa' => 1500, '.info' => 1100];
+            $order = 1;
+            foreach ($tlds as $ext => $price) {
+                $has = $C::table('tbldomainpricing')->where('extension', $ext)->first();
+                if (!$has) {
+                    $cols = [];
+                    foreach ($C::select('SHOW COLUMNS FROM tbldomainpricing') as $col) {
+                        $cols[] = $col->Field;
+                    }
+                    $want = [
+                        'extension' => $ext,
+                        'dnsmanagement' => 1,
+                        'emailforwarding' => 1,
+                        'idprotection' => 0,
+                        'eppcode' => 1,
+                        'autoreg' => '',
+                        'order' => $order,
+                        'group' => '',
+                        'grace_period' => 0,
+                        'grace_period_fee' => 0,
+                        'redemption_grace_period' => 30,
+                        'redemption_grace_period_fee' => 0,
+                    ];
+                    $ins = array_intersect_key($want, array_flip($cols));
+                    $C::table('tbldomainpricing')->insert($ins);
+                    $log('  inserted ' . $ext);
+                } else {
+                    $log('  exists ' . $ext);
+                }
+                $order++;
+            }
+            // prices: discover candidate price tables and insert per-TLD rows
+            $priceTables = [];
+            foreach ($C::select("SHOW TABLES LIKE '%pricing%'") as $row) {
+                $priceTables[] = reset($row);
+            }
+            foreach ($priceTables as $t) {
+                if (stripos($t, 'product') !== false) {
+                    continue;
+                }
+                $log('  price candidate: ' . $t);
+                $cols = [];
+                foreach ($C::select('SHOW COLUMNS FROM `' . $t . '`') as $col) {
+                    $cols[] = $col->Field;
+                }
+                $log('    cols: ' . implode(', ', $cols));
+                $log('    rows: ' . $C::table($t)->count());
+            }
+            foreach ($C::table('tbldomainpricing')->orderBy('order')->get(['id', 'extension', 'order']) as $d) {
+                $log('  tld #' . $d->id . ' ' . $d->extension . ' order=' . $d->order);
+            }
+            $log('TLDS-DONE (price-table inserts pending schema read)');
+        } elseif ($stage === 'verify') {
+            $log('  CaptchaSetting = ' . $C::table('tblconfiguration')->where('setting', 'CaptchaSetting')->value('value'));
+            foreach ($C::table('tblcurrencies')->get() as $c) {
+                $log('  cur #' . $c->id . ' ' . $c->code . ' default=' . $c->default);
+            }
+            foreach ($C::table('tblproductgroups')->get() as $g) {
+                $log('  group #' . $g->id . ' ' . $g->groupname . ' hidden=' . $g->hidden);
+            }
+            foreach ($C::table('tblproducts')->get(['id', 'gid', 'name', 'hidden']) as $p) {
+                $log('  product #' . $p->id . ' gid=' . $p->gid . ' ' . $p->name . ' hidden=' . $p->hidden);
+            }
+            foreach ($C::table('tblproductpricing')->get() as $pr) {
+                $log('  price #' . $pr->productid . ' cur=' . $pr->currencyid . ' monthly=' . $pr->monthly);
+            }
+            foreach ($C::table('tbldomainpricing')->orderBy('order')->get(['id', 'extension']) as $d) {
+                $log('  tld ' . $d->extension);
             }
             $log('VERIFY-DONE');
         } elseif ($stage === 'raw') {
-            // Dump raw HTML of key pages for template/content diagnosis.
-            $pages = ['/whmcs/index.php?rp=/login', '/whmcs/index.php?rp=/login&redirect=1'];
-            foreach ($pages as $pg) {
-                $ctx = stream_context_create(['http' => [
-                    'method' => 'GET',
-                    'header' => "Host: remitova.co.ke\r\nUser-Agent: rv-hop/raw\r\nX-Forwarded-Proto: https\r\nConnection: close\r\n",
-                    'timeout' => 15, 'follow_location' => 0, 'ignore_errors' => true,
-                ], 'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
-                $res = @file_get_contents('https://remitova.co.ke' . $pg, false, $ctx);
-                $status = 0;
-                foreach (($http_response_header ?? []) as $h) {
-                    if (preg_match('#^HTTP/\S+\s+(\d+)#', $h, $m)) $status = (int) $m[1];
-                }
-                $log('== RAW ' . $pg . ' status=' . $status . ' len=' . strlen((string) $res) . ' ==');
-                $body = (string) $res;
-                if (preg_match('/<title>([^<]*)<\/title>/i', $body, $m)) $log('  title: ' . trim($m[1]));
-                if (preg_match_all('/<form[^>]*>/i', $body, $m)) $log('  forms: ' . implode(' | ', array_slice($m[0], 0, 6)));
-                if (preg_match_all('/<input[^>]*>/i', $body, $m)) $log('  inputs: ' . implode(' | ', array_slice($m[0], 0, 12)));
-                $i = stripos($body, 'restricted');
-                if ($i !== false) $log('  restricted-ctx: ' . trim(preg_replace('/\s+/', ' ', substr($body, max(0, $i - 250), 500))));
-                $j = stripos($body, 'password');
-                if ($j !== false) $log('  password-ctx: ' . trim(preg_replace('/\s+/', ' ', substr($body, max(0, $j - 150), 350))));
-                $log('  head: ' . trim(preg_replace('/\s+/', ' ', substr($body, 0, 1200))));
-            }
+            $ctx = stream_context_create(['http' => [
+                'method' => 'GET',
+                'header' => "Host: remitova.co.ke\r\nUser-Agent: rv-hop/raw\r\nX-Forwarded-Proto: https\r\nConnection: close\r\n",
+                'timeout' => 15, 'follow_location' => 0, 'ignore_errors' => true,
+            ], 'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
+            $res = @file_get_contents('https://remitova.co.ke/whmcs/index.php?rp=/login', false, $ctx);
+            $log('  login len=' . strlen((string) $res) . ' hasform=' . (strpos((string) $res, 'inputPassword') !== false ? 'yes' : 'no'));
             $log('RAW-DONE');
         } else {
             $log('unknown stage: ' . $stage);
@@ -142,7 +235,7 @@ if (isset($q['rvstage'])) {
     exit;
 }
 
-// Default: read back markers/results + recon.
+// Default: read back results + recon.
 echo '== recon: whmcs/hooks ==';
 foreach (glob(__DIR__ . '/whmcs/hooks/*.php') ?: [] as $f) {
     echo "\n   " . basename($f) . ' (' . filesize($f) . 'b)';
