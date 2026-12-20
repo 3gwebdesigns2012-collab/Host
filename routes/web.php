@@ -382,6 +382,7 @@ Route::middleware(['auth', 'not_banned', 'verified.account'])->group(function ()
     */
     Route::middleware(['role:admin,super_admin,superadmin,moderator,editor,support,support_staff,analyst', 'support.guard'])->prefix('admin')->name('admin.')->group(function () {
         Route::redirect('/', '/admin/remitova')->name('index');
+        Route::get('/whmcs', static fn () => redirect('/admin-portal'))->name('admin.whmcs');
         Route::redirect('/dashboard', '/admin/remitova')->name('dashboard');
         // Straight SSO into the WHMCS admin — the only admin entry, never a
         // /whmcs folder or tab (WHMCS-INTEGRATION.md §4).
