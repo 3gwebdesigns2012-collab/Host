@@ -111,7 +111,7 @@ ServerSignature Off
     RewriteCond %{DOCUMENT_ROOT}/whmcs/whmadmin -d
     RewriteRule ^whmadmin(/.*)?$ whmcs/whmadmin$1 [L,NC,QSA]
     RewriteCond %{DOCUMENT_ROOT}/whmcs/whmadmin -d
-    RewriteRule ^admin-portal/?$ whmcs/whmadmin/index.php [L,NC,QSA]
+    RewriteRule ^admin-portal/?$ /whmcs/whmadmin/ [R=302,L,NC]
 
     # Native WHMCS endpoints at root (in-app links, gateway IPN/callbacks,
     # password reset). Root-relative because SystemURL = site root.
@@ -137,11 +137,6 @@ ServerSignature Off
     RewriteCond %{DOCUMENT_ROOT}/whmcs/install/install.php -f
     RewriteRule ^install\.php$ whmcs/install/install.php [L,NC,QSA]
 
-    # WHMCS admin issues script-dir redirects (/whmcs/whmadmin/...) — send
-    # browsers back to the root mount instead (307 preserves the login POST).
-    RewriteCond %{THE_REQUEST} \s/whmcs/whmadmin [NC]
-    RewriteRule ^whmcs/whmadmin(/.*)?$ whmadmin$1 [R=307,L,NC,QSA]
-
     # The WHMCS app directory itself is never browser-addressable: all access
     # is through the root mounts above (gateway callbacks arrive root-based).
     # Keyed on THE_REQUEST so internal rewrite targets (whmcs/...) still pass.
@@ -153,6 +148,7 @@ ServerSignature Off
     RewriteCond %{THE_REQUEST} !\s/whmcs/assets/ [NC]
     RewriteCond %{THE_REQUEST} !\s/whmcs/templates/ [NC]
     RewriteCond %{THE_REQUEST} !\s/whmcs/modules/ [NC]
+    RewriteCond %{THE_REQUEST} !\s/whmcs/whmadmin [NC]
     RewriteRule ^ - [F,L]
     RewriteCond %{THE_REQUEST} \s/whmcs/install [NC]
     RewriteCond %{DOCUMENT_ROOT}/whmcs/install/install.php !-f
