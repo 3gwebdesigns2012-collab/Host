@@ -81,10 +81,7 @@ if (isset($q['rvstage'])) {
             }
             $kesId = (int) $kes->id;
             $adminUser = (string) $C::table('tbladmins')->value('username');
-            $log('  admin user: ' . $adminUser);
-            if ($adminUser === '') {
-                throw new RuntimeException('no admin user in tbladmins');
-            }
+            $log('  admin user: ' . ($adminUser !== '' ? $adminUser : '<none — will use direct SQL>'));
             $gid = null;
             $grp = null;
             foreach ($C::table('tblproductgroups')->get() as $g) {
@@ -132,14 +129,42 @@ if (isset($q['rvstage'])) {
                     $log('  product exists: ' . $name . ' #' . $exists->id);
                     continue;
                 }
-                $res = localAPI('AddProduct', [
-                    'type' => 'hosting',
-                    'gid' => $gid,
-                    'name' => $name,
-                    'hidden' => '0',
-                    'pricing' => [$kesId => ['monthly' => number_format($price, 2, '.', '')]],
-                ], $adminUser);
-                $log('  AddProduct ' . $name . ': ' . json_encode($res));
+                if ($adminUser === '') {
+                    $cols = [];
+                    foreach ($C::select('SHOW COLUMNS FROM tblproducts') as $col) {
+                        $cols[] = $col->Field;
+                    }
+                    $want = ['gid' => $gid, 'type' => 'hosting', 'name' => $name, 'hidden' => 0, 'servertype' => '', 'autosetup' => 'none', 'billingcycle' => 'monthly', 'paytype' => 'onetime'];
+                    $ins = array_intersect_key($want, array_flip($cols));
+                    $C::table('tblproducts')->insert($ins);
+                    $pid = (int) $C::table('tblproducts')->where('name', $name)->value('id');
+                    $log('  inserted product ' . $name . ' #' . $pid . ' with ' . json_encode($ins));
+                    $pcols = [];
+                    foreach ($C::select('SHOW COLUMNS FROM tblpricing') as $col) {
+                        $pcols[] = $col->Field;
+                    }
+                    $prow = [
+                        'type' => 'product', 'currency' => $kesId, 'relid' => $pid,
+                        'msetupfee' => 0, 'qsetupfee' => 0, 'ssetupfee' => 0, 'asetupfee' => 0, 'bsetupfee' => 0, 'tsetupfee' => 0,
+                        'monthly' => number_format($price, 2, '.', ''),
+                        'quarterly' => number_format($price * 3, 2, '.', ''),
+                        'semiannually' => number_format($price * 6, 2, '.', ''),
+                        'annually' => number_format($price * 12, 2, '.', ''),
+                        'biennially' => number_format($price * 24, 2, '.', ''),
+                        'triennially' => number_format($price * 36, 2, '.', ''),
+                    ];
+                    $C::table('tblpricing')->insert(array_intersect_key($prow, array_flip($pcols)));
+                    $log('  priced product ' . $name . ' monthly=' . $price . ' KES');
+                } else {
+                    $res = localAPI('AddProduct', [
+                        'type' => 'hosting',
+                        'gid' => $gid,
+                        'name' => $name,
+                        'hidden' => '0',
+                        'pricing' => [$kesId => ['monthly' => number_format($price, 2, '.', '')]],
+                    ], $adminUser);
+                    $log('  AddProduct ' . $name . ': ' . json_encode($res));
+                }
             }
             foreach ($C::table('tblproducts')->get(['id', 'gid', 'name', 'hidden']) as $p) {
                 $log('  product #' . $p->id . ' gid=' . $p->gid . ' ' . $p->name . ' hidden=' . $p->hidden);
@@ -246,6 +271,31 @@ if (isset($q['rvstage'])) {
             }
             $log('  tblpricing rows total: ' . $C::table('tblpricing')->count());
             $log('PRICED-DONE');
+        } elseif ($stage === 'admincheck') {
+            foreach ($C::select("SHOW TABLES LIKE '%admin%'") as $row) {
+                $t = reset($row);
+                try {
+                    $n = (int) $C::table($t)->count();
+                    $log('  table ' . $t . ' rows=' . $n);
+                    if ($n > 0 && $n < 6) {
+                        foreach ($C::table($t)->limit(5)->get() as $r) {
+                            $a = (array) $r;
+                            foreach ($a as $k => $v) {
+                                if ($v !== null && $v !== '' && (stripos($k, 'pass') !== false)) {
+                                    $a[$k] = '<hash len ' . strlen((string) $v) . '>';
+                                }
+                                if ($v !== null && $v !== '' && (stripos($k, 'token') !== false || stripos($k, 'secret') !== false || stripos($k, 'auth') !== false)) {
+                                    $a[$k] = '<redacted>';
+                                }
+                            }
+                            $log('    ' . json_encode($a));
+                        }
+                    }
+                } catch (\Exception $e) {
+                    $log('  table ' . $t . ' err: ' . $e->getMessage());
+                }
+            }
+            $log('ADMINCHECK-DONE');
         } elseif ($stage === 'verify') {
             $log('  CaptchaSetting = ' . $C::table('tblconfiguration')->where('setting', 'CaptchaSetting')->value('value'));
             foreach ($C::table('tblcurrencies')->get() as $c) {
