@@ -105,7 +105,7 @@ ServerSignature Off
     RewriteCond %{DOCUMENT_ROOT}/whmcs/cart.php -f
     RewriteRule ^(hosting|cart)/?$ whmcs/cart.php [L,NC,QSA]
     RewriteCond %{DOCUMENT_ROOT}/whmcs/domainchecker.php -f
-    RewriteRule ^domains/?$ whmcs/domainchecker.php [L,NC,QSA]
+    RewriteRule ^domains/?$ /whmcs/domainchecker.php [R=302,L,NC,QSA]
     RewriteCond %{DOCUMENT_ROOT}/whmcs/index.php -f
     RewriteRule ^index\.php$ whmcs/index.php [L,NC,QSA]
     # Admin straight-SSO landing: root-based URL, never a folder navigation.
@@ -146,6 +146,7 @@ ServerSignature Off
     RewriteCond %{THE_REQUEST} \s/whmcs[/\s?] [NC]
     RewriteCond %{THE_REQUEST} !\s/whmcs/install [NC]
     RewriteCond %{THE_REQUEST} !\s/whmcs/index\.php [NC]
+    RewriteCond %{THE_REQUEST} !\s/whmcs/domainchecker\.php [NC]
     RewriteCond %{THE_REQUEST} !\s/whmcs/assets/ [NC]
     RewriteCond %{THE_REQUEST} !\s/whmcs/templates/ [NC]
     RewriteCond %{THE_REQUEST} !\s/whmcs/modules/ [NC]
