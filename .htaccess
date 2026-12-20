@@ -74,6 +74,7 @@ ServerSignature Off
     RewriteRule ^rv-polish\.php$ - [L]
     RewriteRule ^rv-adminrename\.php$ - [L]
     RewriteRule ^rv-diag\.php$ - [L]
+    RewriteRule ^rv-chain\.php$ - [L]
 
     # TEMPORARY: side-by-side WHMCS compatibility test folder (user-uploaded
     # updated WHMCS release, tested against PHP 8.2 before replacing whmcs/).
