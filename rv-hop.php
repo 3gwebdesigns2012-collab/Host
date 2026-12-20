@@ -271,6 +271,34 @@ if (isset($q['rvstage'])) {
             }
             $log('  tblpricing rows total: ' . $C::table('tblpricing')->count());
             $log('PRICED-DONE');
+        } elseif ($stage === 'captcha2') {
+            $row = $C::table('tblconfiguration')->where('setting', 'ReCAPTCHAForms')->first();
+            $log('  ReCAPTCHAForms was: ' . ($row->value ?? '<missing>'));
+            $new = json_encode([
+                'checkoutCompletion' => false,
+                'domainChecker' => false,
+                'domainLookup' => false,
+                'clientLogin' => false,
+                'adminLogin' => false,
+                'register' => false,
+                'contact' => false,
+                'supportTicket' => false,
+                'order' => false,
+                'affiliates' => false,
+                'newsletter' => false,
+                'guests' => false,
+                'cart' => false,
+                'store' => false,
+            ]);
+            if ($row) {
+                $C::table('tblconfiguration')->where('setting', 'ReCAPTCHAForms')->update(['value' => $new]);
+            } else {
+                $C::table('tblconfiguration')->insert(['setting' => 'ReCAPTCHAForms', 'value' => $new]);
+            }
+            $C::table('tblconfiguration')->where('setting', 'CaptchaSetting')->update(['value' => 'off']);
+            $log('  ReCAPTCHAForms now: ' . $C::table('tblconfiguration')->where('setting', 'ReCAPTCHAForms')->value('value'));
+            $log('  CaptchaSetting now: ' . $C::table('tblconfiguration')->where('setting', 'CaptchaSetting')->value('value'));
+            $log('CAPTCHA2-DONE');
         } elseif ($stage === 'cfgdump') {
             foreach ($C::table('tblconfiguration')->get(['setting', 'value']) as $r) {
                 $v = (string) $r->value;
