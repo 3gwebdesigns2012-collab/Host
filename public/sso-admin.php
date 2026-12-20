@@ -141,6 +141,9 @@ curl_setopt($ch, CURLOPT_POST, true);
 curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($fields));
 $postBody = (string) curl_exec($ch);
 $postCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+// Follow the post-login redirect chain with GETs (must not keep POSTing).
+curl_setopt($ch, CURLOPT_POST, false);
+curl_setopt($ch, CURLOPT_HTTPGET, true);
 
 // Follow the post-login redirect chain (success ends at the admin
 // dashboard; failure ends back at the login form).

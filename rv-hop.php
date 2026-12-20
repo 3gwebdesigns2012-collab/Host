@@ -533,6 +533,10 @@ if (isset($q['rvstage'])) {
             curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($fields));
             $postBody = (string) curl_exec($ch);
             $postCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            // Follow the post-login chain with GETs (must not keep POSTing —
+            // WHMCS's router answers 405 Method Not Allowed to a GET page).
+            curl_setopt($ch, CURLOPT_POST, false);
+            curl_setopt($ch, CURLOPT_HTTPGET, true);
             $chain = ['POST ' . $postCode . ' -> ' . ((string) curl_getinfo($ch, CURLINFO_REDIRECT_URL) ?: '(none)')];
             $idx = $postBody;
             $ic = $postCode;
@@ -672,7 +676,25 @@ SNIP;
                 }
             }
             $log('URLFIX-DONE');
-        } elseif ($stage === 'ssotest') {
+        } elseif ($stage === 'sysurl') {
+    $log("== STAGE " . date('c') . " sysurl ==");
+    $k = Capsule::table('tblconfiguration');
+    $rows = $k->whereRaw('LOWER(settingkey) LIKE ?', ['%url%'])->get();
+    foreach ($rows as $r) {
+        $log("  URLKEY " . $r->settingkey . " = " . substr((string)$r->settingvalue, 0, 140));
+    }
+    $row = $k->where('settingkey', 'SystemURL')->first();
+    if ($row) {
+        $k->where('settingkey', 'SystemURL')->update(['settingvalue' => 'https://remitova.co.ke/']);
+        $log("  SystemURL UPDATED -> https://remitova.co.ke/");
+    } else {
+        $k->insert(['settingkey' => 'SystemURL', 'settingvalue' => 'https://remitova.co.ke/']);
+        $log("  SystemURL INSERTED");
+    }
+    $check = Capsule::table('tblconfiguration')->where('settingkey', 'SystemURL')->first();
+    $log("  now SystemURL = " . $check->settingvalue);
+    $log("SYSURL-DONE");
+} elseif ($stage === 'ssotest') {
             // End-to-end admin SSO probe without a Laravel session: mint a
             // valid token ourselves, hit the handler, then reuse the cookies
             // it replays to confirm the WHMCS admin session is live.
