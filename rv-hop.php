@@ -677,24 +677,22 @@ SNIP;
             }
             $log('URLFIX-DONE');
         } elseif ($stage === 'sysurl') {
-    $log("== STAGE " . date('c') . " sysurl ==");
-    $k = Capsule::table('tblconfiguration');
-    $rows = $k->whereRaw('LOWER(settingkey) LIKE ?', ['%url%'])->get();
-    foreach ($rows as $r) {
-        $log("  URLKEY " . $r->settingkey . " = " . substr((string)$r->settingvalue, 0, 140));
-    }
-    $row = $k->where('settingkey', 'SystemURL')->first();
-    if ($row) {
-        $k->where('settingkey', 'SystemURL')->update(['settingvalue' => 'https://remitova.co.ke/']);
-        $log("  SystemURL UPDATED -> https://remitova.co.ke/");
-    } else {
-        $k->insert(['settingkey' => 'SystemURL', 'settingvalue' => 'https://remitova.co.ke/']);
-        $log("  SystemURL INSERTED");
-    }
-    $check = Capsule::table('tblconfiguration')->where('settingkey', 'SystemURL')->first();
-    $log("  now SystemURL = " . $check->settingvalue);
-    $log("SYSURL-DONE");
-} elseif ($stage === 'ssotest') {
+            $rows = $C::table('tblconfiguration')->where('setting', 'like', '%URL%')->get();
+            foreach ($rows as $r) {
+                $log('  URLKEY ' . $r->setting . ' = ' . substr((string) $r->value, 0, 140));
+            }
+            $row = $C::table('tblconfiguration')->where('setting', 'SystemURL')->first();
+            if ($row) {
+                $C::table('tblconfiguration')->where('setting', 'SystemURL')->update(['value' => 'https://remitova.co.ke/']);
+                $log('  SystemURL UPDATED -> https://remitova.co.ke/');
+            } else {
+                $C::table('tblconfiguration')->insert(['setting' => 'SystemURL', 'value' => 'https://remitova.co.ke/']);
+                $log('  SystemURL INSERTED');
+            }
+            $check = $C::table('tblconfiguration')->where('setting', 'SystemURL')->first();
+            $log('  now SystemURL = ' . $check->value);
+            $log('SYSURL-DONE');
+        } elseif ($stage === 'ssotest') {
             // End-to-end admin SSO probe without a Laravel session: mint a
             // valid token ourselves, hit the handler, then reuse the cookies
             // it replays to confirm the WHMCS admin session is live.
