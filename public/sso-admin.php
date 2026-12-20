@@ -167,11 +167,13 @@ foreach (explode("\n", $raw) as $line) {
     if (count($parts) < 7) {
         continue;
     }
-    [, , $path, $secure, $expiry, $name, $value] = $parts;
+    [, , , $secure, $expiry, $name, $value] = $parts;
     if ($name === '' || $value === '') {
         continue;
     }
-    $attrs = '; Path=' . ($path !== '' ? $path : '/');
+    // Force Path=/ so the browser presents the session cookie to the
+    // root-mounted /whmadmin entry (not only to /whmcs/... paths).
+    $attrs = '; Path=/';
     if (strtoupper($secure) === 'TRUE') {
         $attrs .= '; Secure';
     }

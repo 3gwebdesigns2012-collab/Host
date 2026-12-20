@@ -420,7 +420,7 @@ if (isset($q['rvstage'])) {
             }
             @file_put_contents('/tmp/rv-sso.json', json_encode([
                 'secret' => $secret, 'user' => $rvAdmin, 'pass' => $adminPass,
-                'base' => 'https://remitova.co.ke/whmadmin',
+                'base' => 'https://remitova.co.ke/whmcs/whmadmin',
             ]));
             @chmod('/tmp/rv-sso.json', 0600);
             $log('  /tmp/rv-sso.json written mode 0600');
@@ -468,7 +468,7 @@ if (isset($q['rvstage'])) {
             if ($ipk) { $C::table('tblconfiguration')->where('setting', 'DisableSessionIPCheck')->update(['value' => '1']); }
             else { $C::table('tblconfiguration')->insert(['setting' => 'DisableSessionIPCheck', 'value' => '1']); }
             $log('  DisableSessionIPCheck=1 (was ' . ($ipk->value ?? '<missing>') . ')');
-            $base = 'https://remitova.co.ke/whmadmin';
+            $base = 'https://remitova.co.ke/whmcs/whmadmin';
             $jar = tempnam(sys_get_temp_dir(), 'rvjar');
             $ch = curl_init();
             curl_setopt_array($ch, [
@@ -679,6 +679,51 @@ SNIP;
                 foreach ($tail as $l) { $log('    log: ' . $l); }
             }
             $log('SSOTEST-DONE');
+        } elseif ($stage === 'probe') {
+            // Diagnose: configuration.php/urlfix state, opcache, LiteSpeed
+            // cache, and the whmadmin login 404 vs /whmcs path.
+            $cfgPath = __DIR__ . '/whmcs/configuration.php';
+            $cfg = (string) @file_get_contents($cfgPath);
+            $log('  cfg len=' . strlen($cfg) . ' hasRV=' . (strpos($cfg, 'RV_URLFIX') !== false ? 'yes' : 'no'));
+            $log('  RV_URLFIX defined HERE=' . (defined('RV_URLFIX') ? 'yes' : 'no') . ' ob_level=' . ob_get_level());
+            $log('  cfg: ' . str_replace("\n", ' | ', $cfg));
+            if (function_exists('opcache_get_status')) {
+                $st = @opcache_get_status(false);
+                if (is_array($st)) {
+                    $log('  opcache enabled=' . (!empty($st['opcache_enabled']) ? 'yes' : 'no'));
+                    $tr = $st['timestamp_revalidate'] ?? [];
+                    $log('  revalidate=' . json_encode($tr));
+                    $f = $st['scripts'][realpath($cfgPath) ?: $cfgPath] ?? $st['scripts'][$cfgPath] ?? null;
+                    $log('  configuration.php in opcache=' . ($f ? ('yes hits=' . $f['hits'] . ' mtime=' . $f['timestamp']) : 'no'));
+                } else {
+                    $log('  opcache_get_status => ' . var_export($st, true));
+                }
+                if (function_exists('opcache_reset')) {
+                    $log('  opcache_reset=' . (@opcache_reset() ? 'ok' : 'FAILED'));
+                }
+            } else {
+                $log('  opcache extension absent');
+            }
+            $probe = function ($url) use ($log) {
+                $ctx = stream_context_create(['http' => [
+                    'method' => 'GET', 'header' => "Host: remitova.co.ke\r\nConnection: close\r\n",
+                    'timeout' => 20, 'follow_location' => 0, 'ignore_errors' => true,
+                ], 'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
+                $body = (string) @file_get_contents($url, false, $ctx);
+                $s = 0; $loc = '-'; $ls = '-';
+                foreach ($http_response_header ?? [] as $h) {
+                    if (preg_match('#HTTP/[0-9.]+ +([0-9]+)#', $h, $m)) { $s = (int) $m[1]; }
+                    if (stripos($h, 'location:') === 0) { $loc = trim(substr($h, 9)); }
+                    if (stripos($h, 'x-litespeed-cache:') === 0) { $ls = trim(substr($h, 17)); }
+                }
+                $log('  ' . $url . ' => st=' . $s . ' loc=' . $loc . ' len=' . strlen($body) . ' whmcs_links=' . substr_count($body, '/whmcs/') . ' lscache=' . $ls);
+            };
+            $probe('https://remitova.co.ke/whmadmin/login.php');
+            $probe('https://remitova.co.ke/whmadmin/');
+            $probe('https://remitova.co.ke/whmcs/whmadmin/login.php');
+            $probe('https://remitova.co.ke/login.php?rvcb=' . time());
+            $probe('https://remitova.co.ke/cart.php?rvcb=' . time());
+            $log('PROBE-DONE');
         } else {
             $log('unknown stage: ' . $stage);
         }
