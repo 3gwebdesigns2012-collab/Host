@@ -92,11 +92,18 @@ if (isset($q['rvstage'])) {
                 $gid = (int) $grp->id;
                 $log('  group exists #' . $gid);
             } else {
-                $res = localAPI('AddProductGroup', ['groupname' => 'Web Hosting'], $rvAdmin);
-                $log('  AddProductGroup: ' . json_encode($res));
-                if (($res['result'] ?? '') === 'success') {
-                    $gid = (int) ($res['group_id'] ?? 0);
+                $cols = [];
+                foreach ($C::select('SHOW COLUMNS FROM tblproductgroups') as $col) {
+                    $cols[] = $col->Field;
                 }
+                $log('  tblproductgroups cols: ' . implode(', ', $cols));
+                $want = ['groupname' => 'Web Hosting', 'name' => 'Web Hosting', 'title' => 'Web Hosting', 'hidden' => 0];
+                $ins = array_intersect_key($want, array_flip($cols));
+                if (count($ins) < 2) {
+                    throw new RuntimeException('cannot map group name column; cols=' . implode(',', $cols));
+                }
+                $C::table('tblproductgroups')->insert($ins);
+                $log('  inserted group with: ' . json_encode($ins));
             }
             if (!$gid) {
                 foreach ($C::table('tblproductgroups')->get() as $g) {
