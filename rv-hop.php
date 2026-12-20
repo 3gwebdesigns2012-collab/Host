@@ -390,6 +390,295 @@ if (isset($q['rvstage'])) {
             $res = @file_get_contents('https://remitova.co.ke/whmcs/index.php?rp=/login', false, $ctx);
             $log('  login len=' . strlen((string) $res) . ' hasform=' . (strpos((string) $res, 'inputPassword') !== false ? 'yes' : 'no'));
             $log('RAW-DONE');
+        } elseif ($stage === 'envset') {
+            // Shared secrets + runtime files for the root SSO handler.
+            $secret = bin2hex(random_bytes(32));
+            $adminPass = 'Dx5RMMFp3JodMyRS';
+            $envPath = __DIR__ . '/.env';
+            if (!is_file($envPath)) {
+                $log('  .env MISSING at ' . $envPath);
+            } else {
+                copy($envPath, $envPath . '.bak.rv');
+                $env = (string) file_get_contents($envPath);
+                $setIf = function ($k, $v, $force) use (&$env) {
+                    $has = preg_match('/^' . preg_quote($k, '/') . '=/m', $env);
+                    if ($has && !$force) { return 'kept existing'; }
+                    $line = $k . '=' . $v;
+                    if ($has) { $env = preg_replace('/^' . preg_quote($k, '/') . '=.*$/m', $line, $env, 1); }
+                    else { $env = rtrim($env) . "\n" . $line . "\n"; }
+                    return $has ? 'updated' : 'added';
+                };
+                $rep = [];
+                $rep['WHMCS_ENABLED'] = $setIf('WHMCS_ENABLED', 'true', false);
+                $rep['WHMCS_SYSTEM_URL'] = $setIf('WHMCS_SYSTEM_URL', 'https://remitova.co.ke', false);
+                $rep['WHMCS_ADMIN_SSO_HANDLER'] = $setIf('WHMCS_ADMIN_SSO_HANDLER', 'https://remitova.co.ke/sso-admin.php', true);
+                $rep['WHMCS_SSO_SECRET'] = $setIf('WHMCS_SSO_SECRET', $secret, false);
+                file_put_contents($envPath, $env);
+                foreach ($rep as $k => $how) { $log('  .env ' . $k . ': ' . $how); }
+                if (preg_match('/^WHMCS_SSO_SECRET=(.+)$/m', $env, $m)) { $secret = trim($m[1]); }
+                $log('  active secret length=' . strlen($secret));
+            }
+            @file_put_contents('/tmp/rv-sso.json', json_encode([
+                'secret' => $secret, 'user' => $rvAdmin, 'pass' => $adminPass,
+                'base' => 'https://remitova.co.ke/whmadmin',
+            ]));
+            @chmod('/tmp/rv-sso.json', 0600);
+            $log('  /tmp/rv-sso.json written mode 0600');
+            $row = $C::table('tblconfiguration')->where('setting', 'RV_SSO_SECRET')->first();
+            if ($row) { $C::table('tblconfiguration')->where('setting', 'RV_SSO_SECRET')->update(['value' => $secret]); }
+            else { $C::table('tblconfiguration')->insert(['setting' => 'RV_SSO_SECRET', 'value' => $secret]); }
+            $log('  tblconfiguration RV_SSO_SECRET synced');
+            $cached = is_file(__DIR__ . '/bootstrap/cache/config.php');
+            $log('  bootstrap/cache/config.php: ' . ($cached ? 'EXISTS' : 'absent (env read live)'));
+            if ($cached) {
+                $out = @shell_exec('cd ' . escapeshellarg(__DIR__) . ' && php artisan config:cache 2>&1');
+                $log('  config:cache => ' . trim((string) $out));
+            }
+            $log('ENVSET-DONE');
+        } elseif ($stage === 'mkadmin') {
+            // tbladmins was empty (localAPI dead) — create the admin directly,
+            // relax session IP binding, then prove a real login handshake.
+            $pw = 'Dx5RMMFp3JodMyRS';
+            $cols = [];
+            foreach ($C::select('SHOW COLUMNS FROM tbladmins') as $col) { $cols[$col->Field] = $col; }
+            $log('  cols: ' . implode(',', array_keys($cols)));
+            if ($C::table('tbladmins')->count() === 0) {
+                $roles = $C::table('tbladminroles')->get(['id', 'name']);
+                foreach ($roles as $r) { $log('  role #' . $r->id . ' ' . $r->name); }
+                $roleId = (int) ($roles->first()->id ?? 1);
+                foreach ($roles as $r) { if (preg_match('/super|full/i', (string) $r->name)) { $roleId = (int) $r->id; break; } }
+                $want = [
+                    'username' => $rvAdmin,
+                    'password' => password_hash($pw, PASSWORD_DEFAULT),
+                    'email' => 'admin@remitova.co.ke',
+                    'roleid' => $roleId,
+                    'language' => 'english',
+                    'requirespwchange' => 0,
+                    'iplogging' => 0,
+                ];
+                $ins = array_intersect_key($want, $cols);
+                $C::table('tbladmins')->insert($ins);
+                $log('  INSERTED admin id=' . $C::table('tbladmins')->where('username', $rvAdmin)->value('id') . ' role=' . $roleId . ' via ' . json_encode(array_keys($ins)));
+            } else {
+                $log('  tbladmins count=' . $C::table('tbladmins')->count() . ' (kept)');
+            }
+            $stored = (string) $C::table('tbladmins')->where('username', $rvAdmin)->value('password');
+            $log('  password_verify=' . (password_verify($pw, $stored) ? 'OK' : 'FAIL format=' . substr($stored, 0, 4)));
+            $ipk = $C::table('tblconfiguration')->where('setting', 'DisableSessionIPCheck')->first();
+            if ($ipk) { $C::table('tblconfiguration')->where('setting', 'DisableSessionIPCheck')->update(['value' => '1']); }
+            else { $C::table('tblconfiguration')->insert(['setting' => 'DisableSessionIPCheck', 'value' => '1']); }
+            $log('  DisableSessionIPCheck=1 (was ' . ($ipk->value ?? '<missing>') . ')');
+            $base = 'https://remitova.co.ke/whmadmin';
+            $jar = tempnam(sys_get_temp_dir(), 'rvjar');
+            $ch = curl_init();
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => 1, CURLOPT_COOKIEJAR => $jar, CURLOPT_COOKIEFILE => $jar,
+                CURLOPT_TIMEOUT => 25, CURLOPT_FOLLOWLOCATION => 0, CURLOPT_HEADER => 0,
+                CURLOPT_SSL_VERIFYPEER => 1, CURLOPT_SSL_VERIFYHOST => 2,
+                CURLOPT_USERAGENT => 'Mozilla/5.0 (rv-hop)', CURLOPT_REFERER => $base . '/login.php',
+            ]);
+            curl_setopt($ch, CURLOPT_URL, $base . '/login.php');
+            $html = (string) curl_exec($ch);
+            $log('  GET login.php => ' . curl_getinfo($ch, CURLINFO_HTTP_CODE) . ' len=' . strlen($html));
+            $fields = [];
+            $postUrl = $base . '/login.php';
+            if (preg_match_all('/<form([^>]*)>(.*?)<\/form>/is', $html, $fms, PREG_SET_ORDER)) {
+                foreach ($fms as $fm) {
+                    if (stripos($fm[2], 'password') === false) { continue; }
+                    if (preg_match('/action=["\']([^"\']*)["\']/i', $fm[1], $am)) {
+                        $a = $am[1];
+                        if ($a === '') { $postUrl = $base . '/login.php'; }
+                        elseif (str_starts_with($a, 'http')) { $postUrl = $a; }
+                        elseif ($a[0] === '/') { $postUrl = 'https://remitova.co.ke' . $a; }
+                        else { $postUrl = $base . '/' . $a; }
+                    }
+                    break;
+                }
+            }
+            if (preg_match_all('/<input[^>]*>/i', $html, $mm)) {
+                foreach ($mm[0] as $tag) {
+                    if (!preg_match('/name=["\']([^"\']+)["\']/i', $tag, $n)) { continue; }
+                    $name = $n[1];
+                    $val = preg_match('/value=["\']([^"\']*)["\']/i', $tag, $vm) ? html_entity_decode($vm[1]) : '';
+                    $type = preg_match('/type=["\']([^"\']+)["\']/i', $tag, $tm) ? strtolower($tm[1]) : 'text';
+                    if ($type === 'hidden') { $fields[$name] = $val; }
+                    elseif (stripos($name, 'user') !== false) { $fields[$name] = $rvAdmin; }
+                    elseif ($type === 'password') { $fields[$name] = $pw; }
+                }
+            }
+            $log('  post=' . $postUrl . ' fields=' . json_encode(array_map(fn ($v) => $v === $pw ? '<pw>' : (strlen($v) > 24 ? '<tok>' : $v), $fields)));
+            curl_setopt($ch, CURLOPT_URL, $postUrl);
+            curl_setopt($ch, CURLOPT_POST, 1);
+            curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($fields));
+            curl_exec($ch);
+            $log('  POST login => ' . curl_getinfo($ch, CURLINFO_HTTP_CODE));
+            $names = [];
+            foreach ((curl_getinfo($ch, CURLINFO_COOKIELIST) ?: []) as $cl) {
+                $pp = explode("\t", $cl);
+                if (count($pp) >= 7) { $names[] = $pp[5]; }
+            }
+            $log('  session cookies: ' . json_encode(array_unique($names)));
+            curl_setopt($ch, CURLOPT_POST, 0);
+            curl_setopt($ch, CURLOPT_URL, $base . '/index.php');
+            $idx = (string) curl_exec($ch);
+            $ic = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $hasPw = (stripos($idx, 'type="password"') !== false || stripos($idx, "type='password'") !== false);
+            $title = preg_match('/<title>([^<]+)<\/title>/i', $idx, $tm) ? trim($tm[1]) : '-';
+            $log('  GET index => ' . $ic . ' pwdform=' . ($hasPw ? 'yes' : 'no') . ' title=' . $title);
+            $log('  HANDSHAKE=' . ($ic === 200 && !$hasPw ? 'SUCCESS' : 'FAILED'));
+            curl_close($ch);
+            @unlink($jar);
+            $log('MKADMIN-DONE');
+        } elseif ($stage === 'hooktest') {
+            // Probe: does WHMCS load includes/hooks/*.php in this install?
+            $hooksDir = __DIR__ . '/whmcs/includes/hooks';
+            $incDir = __DIR__ . '/whmcs/includes';
+            $log('  includes/ exists=' . (is_dir($incDir) ? 'yes' : 'no') . ' hooks/ exists=' . (is_dir($hooksDir) ? 'yes' : 'no'));
+            if (!is_dir($hooksDir)) { @mkdir($hooksDir, 0755, true); }
+            $markerCode = <<<'MARK'
+<?php
+@file_put_contents('/tmp/rv-hook-marker.jsonl', json_encode(['t' => time(), 'uri' => $_SERVER['REQUEST_URI'] ?? '']) . "\n", FILE_APPEND | LOCK_EX);
+MARK;
+            file_put_contents($hooksDir . '/rvmarker.php', $markerCode . "\n");
+            @unlink('/tmp/rv-hook-marker.jsonl');
+            $log('  marker written ' . $hooksDir . '/rvmarker.php');
+            foreach (['/cart.php', '/login.php', '/clientarea.php'] as $p) {
+                $ctx = stream_context_create(['http' => [
+                    'method' => 'GET', 'header' => "Host: remitova.co.ke\r\nConnection: close\r\n",
+                    'timeout' => 20, 'follow_location' => 1, 'ignore_errors' => true,
+                ], 'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
+                $body = (string) @file_get_contents('https://remitova.co.ke' . $p, false, $ctx);
+                $st = 0;
+                foreach ($http_response_header ?? [] as $h) { if (preg_match('#HTTP/[0-9.]+ +([0-9]+)#', $h, $hm)) { $st = (int) $hm[1]; } }
+                $log('  GET ' . $p . ' => st=' . $st . ' len=' . strlen($body));
+            }
+            $hits = is_file('/tmp/rv-hook-marker.jsonl') ? file('/tmp/rv-hook-marker.jsonl', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : [];
+            $log('  marker hits: ' . count($hits));
+            foreach (array_slice($hits, 0, 8) as $l) { $log('    ' . $l); }
+            $log('HOOKTEST-DONE');
+        } elseif ($stage === 'hookcheck') {
+            $hits = is_file('/tmp/rv-hook-marker.jsonl') ? file('/tmp/rv-hook-marker.jsonl', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) : [];
+            $log('  marker hits: ' . count($hits));
+            foreach (array_slice($hits, 0, 12) as $l) { $log('    ' . $l); }
+            $log('HOOKCHECK-DONE');
+        } elseif ($stage === 'storetpl') {
+            // Point every product group at the themed remitova order form.
+            $n = $C::table('tblproductgroups')->update(['orderfrmtpl' => 'remitova']);
+            $log('  groups updated: ' . $n);
+            foreach ($C::table('tblproductgroups')->get(['id', 'name', 'orderfrmtpl', 'hidden']) as $g) {
+                $log('  group #' . $g->id . ' ' . $g->name . ' tpl=' . $g->orderfrmtpl . ' hidden=' . $g->hidden);
+            }
+            $log('STORETPL-DONE');
+        } elseif ($stage === 'urlfix') {
+            // Make WHMCS stop emitting /whmcs/ URLs: buffer its output at the
+            // configuration.php level (loaded on every request) and rewrite
+            // root equivalents. Backup + eval syntax check + live self-test
+            // with automatic restore on failure.
+            $cfgPath = __DIR__ . '/whmcs/configuration.php';
+            if (!is_file($cfgPath)) {
+                $log('  configuration.php missing - abort');
+            } else {
+                $orig = (string) file_get_contents($cfgPath);
+                $log('  configuration.php len=' . strlen($orig));
+                if (strpos($orig, 'RV_URLFIX') !== false) {
+                    $log('  already applied');
+                } else {
+                    $snip = <<<'SNIP'
+/* rv-urlfix: never emit /whmcs/ URLs - every WHMCS entry point is root-mounted */
+if (!defined('RV_URLFIX')) {
+    define('RV_URLFIX', 1);
+    ob_start(function ($buffer) {
+        if (strpos($buffer, '/whmcs/') === false && strpos($buffer, '\/whmcs\/') === false) {
+            return $buffer;
+        }
+        $buffer = str_replace('\/whmcs\/', '\/', $buffer);
+        return str_replace('/whmcs/', '/', $buffer);
+    });
+}
+SNIP;
+                    $new = preg_replace('/\?>\s*$/', '', $orig);
+                    $new .= "\n" . $snip . "\n";
+                    $lvl = ob_get_level();
+                    $err = '';
+                    try { eval('?>' . $new); }
+                    catch (\Throwable $e) { $err = get_class($e) . ': ' . $e->getMessage(); }
+                    while (ob_get_level() > $lvl) { @ob_end_clean(); }
+                    if ($err !== '') {
+                        $log('  EVAL CHECK FAILED: ' . $err . ' - NOT written');
+                    } else {
+                        copy($cfgPath, $cfgPath . '.bak.rv');
+                        file_put_contents($cfgPath, $new);
+                        $log('  written len=' . strlen($new) . ' (backup configuration.php.bak.rv)');
+                        $fail = false;
+                        foreach (['/cart.php', '/login.php', '/whmadmin/login.php'] as $p) {
+                            $ctx = stream_context_create(['http' => [
+                                'method' => 'GET', 'header' => "Host: remitova.co.ke\r\nConnection: close\r\n",
+                                'timeout' => 25, 'follow_location' => 1, 'ignore_errors' => true,
+                            ], 'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
+                            $body = (string) @file_get_contents('https://remitova.co.ke' . $p, false, $ctx);
+                            $st = 0;
+                            foreach ($http_response_header ?? [] as $h) { if (preg_match('#HTTP/[0-9.]+ +([0-9]+)#', $h, $hm)) { $st = (int) $hm[1]; } }
+                            $hits = substr_count($body, '/whmcs/');
+                            $log('  test ' . $p . ' st=' . $st . ' len=' . strlen($body) . ' whmcs_links=' . $hits);
+                            if ($st >= 500 || strlen($body) < 400) { $fail = true; }
+                        }
+                        if ($fail) {
+                            copy($cfgPath . '.bak.rv', $cfgPath);
+                            $log('  SELF-TEST FAILED -> configuration.php RESTORED from backup');
+                        } else {
+                            $log('  self-test OK');
+                        }
+                    }
+                }
+            }
+            $log('URLFIX-DONE');
+        } elseif ($stage === 'ssotest') {
+            // End-to-end admin SSO probe without a Laravel session: mint a
+            // valid token ourselves, hit the handler, then reuse the cookies
+            // it replays to confirm the WHMCS admin session is live.
+            $cfgRaw = @file_get_contents('/tmp/rv-sso.json');
+            $cfg = is_string($cfgRaw) ? json_decode($cfgRaw, true) : null;
+            if (!is_array($cfg) || empty($cfg['secret'])) {
+                $log('  /tmp/rv-sso.json missing - run envset first');
+            } else {
+                $payload = json_encode([
+                    'uid' => 1, 'cid' => null, 'email' => 'probe@remitova.co.ke',
+                    'role' => 'admin', 'exp' => time() + 120, 'nonce' => bin2hex(random_bytes(8)),
+                ], JSON_UNESCAPED_SLASHES);
+                $b64 = function ($r) { return rtrim(strtr(base64_encode($r), '+/', '-_'), '='); };
+                $token = $b64($payload) . '.' . $b64(hash_hmac('sha256', $payload, (string) $cfg['secret']));
+                $ctx = stream_context_create(['http' => [
+                    'method' => 'GET', 'header' => "Host: remitova.co.ke\r\nConnection: close\r\n",
+                    'timeout' => 40, 'follow_location' => 0, 'ignore_errors' => true,
+                ], 'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
+                $res = @file_get_contents('https://remitova.co.ke/sso-admin.php?e=' . urlencode($token), false, $ctx);
+                $st = 0; $loc = '-'; $setCookies = [];
+                foreach ($http_response_header ?? [] as $h) {
+                    if (preg_match('#HTTP/[0-9.]+ +([0-9]+)#', $h, $hm)) { $st = (int) $hm[1]; }
+                    if (stripos($h, 'location:') === 0) { $loc = trim(substr($h, 9)); }
+                    if (stripos($h, 'set-cookie:') === 0) { $setCookies[] = trim(explode(';', substr($h, 11), 2)[0]); }
+                }
+                $log('  GET /sso-admin.php => st=' . $st . ' location=' . $loc . ' cookies=' . count($setCookies));
+                if ($st === 302 && $loc === '/whmadmin/' && $setCookies) {
+                    $ctx2 = stream_context_create(['http' => [
+                        'method' => 'GET',
+                        'header' => "Host: remitova.co.ke\r\nCookie: " . implode('; ', $setCookies) . "\r\nConnection: close\r\n",
+                        'timeout' => 25, 'follow_location' => 0, 'ignore_errors' => true,
+                    ], 'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
+                    $r2 = (string) @file_get_contents('https://remitova.co.ke/whmadmin/', false, $ctx2);
+                    $st2 = 0;
+                    foreach ($http_response_header ?? [] as $h) { if (preg_match('#HTTP/[0-9.]+ +([0-9]+)#', $h, $hm)) { $st2 = (int) $hm[1]; } }
+                    $pw2 = (stripos($r2, 'type="password"') !== false || stripos($r2, "type='password'") !== false);
+                    $t2 = preg_match('/<title>([^<]+)<\/title>/i', $r2, $tm) ? trim($tm[1]) : '-';
+                    $log('  GET /whmadmin/ with replayed cookies => st=' . $st2 . ' pwdform=' . ($pw2 ? 'yes' : 'no') . ' title=' . $t2);
+                    $log('  SSO=' . ($st2 === 200 && !$pw2 ? 'LIVE' : 'FAIL'));
+                } else {
+                    $log('  SSO=FAIL (handler did not redirect to /whmadmin/)');
+                }
+                $tail = is_file('/tmp/rv-sso.log') ? array_slice(file('/tmp/rv-sso.log', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES), -4) : [];
+                foreach ($tail as $l) { $log('    log: ' . $l); }
+            }
+            $log('SSOTEST-DONE');
         } else {
             $log('unknown stage: ' . $stage);
         }

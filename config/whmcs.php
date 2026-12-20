@@ -40,6 +40,11 @@ return [
     'sso_entry' => rtrim((string) env('WHMCS_SSO_ENTRY', ''), '/'),
     'admin_sso_entry' => rtrim((string) env('WHMCS_ADMIN_SSO_ENTRY', ''), '/'),
 
+    // Root-based WHMCS-side admin SSO handler (public/sso-admin.php): it
+    // validates the token, performs a real WHMCS admin login server-side and
+    // lands the browser on /whmadmin. Empty = handler disabled => soft-land.
+    'admin_sso_handler' => rtrim((string) env('WHMCS_ADMIN_SSO_HANDLER', 'https://remitova.co.ke/sso-admin.php'), '/'),
+
     // Tables Laravel may read/write in the shared database (ownership map:
     // WHMCS owns clients/products/orders; Laravel owns users/auth/blog/ISP
     // billing settings). Anything else needs an explicit decision first.

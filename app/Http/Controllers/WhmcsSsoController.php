@@ -72,10 +72,11 @@ class WhmcsSsoController extends Controller
         ]);
     }
 
-    /**
-     * Admin straight-SSO: GET /admin/billing (role middleware) -> WHMCS admin.
-     * Admins never navigate to a folder; this is the only entry.
-     */
+    // Admin straight-SSO: admins never navigate to a folder; this is the only
+    // entry. The heavy lifting happens in the root-based handler
+    // public/sso-admin.php: it validates this token, performs a real WHMCS
+    // admin login server-side, replays the session cookie to the browser and
+    // lands on /whmadmin — a /whmcs URL is never shown.
     public function admin(Request $request): RedirectResponse
     {
         $user = $request->user();
@@ -85,8 +86,8 @@ class WhmcsSsoController extends Controller
                 ->with('status', 'The billing panel is not available yet.');
         }
 
-        $entry = (string) config('whmcs.admin_sso_entry', '');
-        if ($entry === '') {
+        $handler = (string) config('whmcs.admin_sso_handler', '');
+        if ($handler === '') {
             return redirect()->route('admin.dashboard')
                 ->with('status', 'The billing panel is coming up — please retry shortly.');
         }
@@ -100,7 +101,7 @@ class WhmcsSsoController extends Controller
                 ->with('status', 'Could not start a billing session — please retry shortly.');
         }
 
-        return redirect($this->appendQuery($entry, ['sso_token' => $token]));
+        return redirect($this->appendQuery($handler, ['e' => $token]));
     }
 
     private function appendQuery(string $entry, array $params): string

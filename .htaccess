@@ -120,12 +120,12 @@ ServerSignature Off
     RewriteCond %{DOCUMENT_ROOT}/whmcs/whmadmin -d
     RewriteRule ^whmadmin(/.*)?$ whmcs/whmadmin$1 [L,NC,QSA]
     RewriteCond %{DOCUMENT_ROOT}/whmcs/whmadmin -d
-    RewriteRule ^admin-portal/?$ /whmcs/whmadmin/ [R=302,L,NC]
+    RewriteRule ^admin-portal/?$ /whmadmin/ [R=302,L,NC]
 
     # Native WHMCS endpoints at root (in-app links, gateway IPN/callbacks,
     # password reset). Root-relative because SystemURL = site root.
     RewriteCond %{DOCUMENT_ROOT}/whmcs/clientarea.php -f
-    RewriteRule ^((cart|order|upgrade|domainchecker|viewcart|displaycart|complete|viewinvoice|invoices|clientarea|submitticket|supporttickets|knowledgebase|announcements|affiliates|logout|login|register|reset|resetpassword|verify|modulefunctions|dologin|checkdate)\.php)$ whmcs/$1 [L,NC]
+    RewriteRule ^((cart|order|upgrade|domainchecker|viewcart|displaycart|complete|viewinvoice|invoices|clientarea|submitticket|supporttickets|knowledgebase|announcements|affiliates|logout|login|register|reset|resetpassword|verify|modulefunctions|dologin|checkdate|download|statistics|networkissues|serverstatus|creditcard|user|masspay|addfunds|viewemail|viewticket|kbarticle|oauth|captcha)\.php)$ whmcs/$1 [L,NC]
 
     # WHMCS shared resources at root (modules = gateways/IPN, includes, theme
     # templates, assets). Laravel has no root-level modules/includes/templates.
