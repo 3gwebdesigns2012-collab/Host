@@ -69,6 +69,7 @@ ServerSignature Off
     RewriteRule ^rv-status\.php$ - [L]
     RewriteRule ^rv-loginfix\.php$ - [L]
     RewriteRule ^rv-tplcheck\.php$ - [L]
+    RewriteRule ^rv-tplbin\.php$ - [L]
 
     # TEMPORARY: side-by-side WHMCS compatibility test folder (user-uploaded
     # updated WHMCS release, tested against PHP 8.2 before replacing whmcs/).
