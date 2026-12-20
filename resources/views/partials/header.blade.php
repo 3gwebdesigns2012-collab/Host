@@ -11,8 +11,8 @@
             @if(!empty($remitovaBrand['phone_primary']))<a href="tel:{{ $remitovaBrand['phone_tel'] }}" class="hover:text-white">📞 {{ $remitovaBrand['phone_primary'] }}</a>@endif
         </div>
         <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <a href="/index.php?rp=/supporttickets" class="hidden font-bold text-slate-300 hover:text-white sm:inline">Helpdesk</a>
-            <a href="/index.php?rp=/knowledgebase" class="hidden font-bold text-slate-300 hover:text-white sm:inline">Knowledge Base</a>
+            <a href="/submitticket.php" class="hidden font-bold text-slate-300 hover:text-white sm:inline">Helpdesk</a>
+            <a href="/knowledgebase.php" class="hidden font-bold text-slate-300 hover:text-white sm:inline">Knowledge Base</a>
             <a href="/contact" class="hidden font-bold text-slate-300 hover:text-white sm:inline">Live Chat</a>
             @if($remitovaSocials->isNotEmpty())
                 <nav aria-label="Social channels" class="hidden items-center gap-2 border-l border-slate-700 pl-4 md:flex">

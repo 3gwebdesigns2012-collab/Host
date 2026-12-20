@@ -54,9 +54,9 @@
     $rvWhmcsFeatures=[
         ['icon'=>'👤','title'=>'Client Login','text'=>'Access your account','url'=>'/clientarea.php'],
         ['icon'=>'🧾','title'=>'View Invoices','text'=>'Check your billing','url'=>'/clientarea.php'],
-        ['icon'=>'🎫','title'=>'Support Tickets','text'=>'Get help & advice','url'=>'/index.php?rp=/supporttickets'],
-        ['icon'=>'📚','title'=>'Knowledge Base','text'=>'Find guides & tutorials','url'=>'/index.php?rp=/knowledgebase'],
-        ['icon'=>'🔗','title'=>'Domain Management','text'=>'Manage your domains','url'=>'/index.php?rp=/clientarea/domains'],
+        ['icon'=>'🎫','title'=>'Support Tickets','text'=>'Get help & advice','url'=>'/submitticket.php'],
+        ['icon'=>'📚','title'=>'Knowledge Base','text'=>'Find guides & tutorials','url'=>'/knowledgebase.php'],
+        ['icon'=>'🔗','title'=>'Domain Management','text'=>'Manage your domains','url'=>'/clientarea.php'],
         ['icon'=>'⬆️','title'=>'Order & Upgrade','text'=>'Enhance your service','url'=>'/cart.php'],
     ];
     $rvTestimonials=[
