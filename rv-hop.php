@@ -105,6 +105,32 @@ if (isset($q['rvstage'])) {
                 $log('  tbldomainpricing: ' . $e->getMessage());
             }
             $log('VERIFY-DONE');
+        } elseif ($stage === 'raw') {
+            // Dump raw HTML of key pages for template/content diagnosis.
+            $pages = ['/whmcs/index.php?rp=/login', '/whmcs/index.php?rp=/login&redirect=1'];
+            foreach ($pages as $pg) {
+                $ctx = stream_context_create(['http' => [
+                    'method' => 'GET',
+                    'header' => "Host: remitova.co.ke\r\nUser-Agent: rv-hop/raw\r\nX-Forwarded-Proto: https\r\nConnection: close\r\n",
+                    'timeout' => 15, 'follow_location' => 0, 'ignore_errors' => true,
+                ], 'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
+                $res = @file_get_contents('https://remitova.co.ke' . $pg, false, $ctx);
+                $status = 0;
+                foreach (($http_response_header ?? []) as $h) {
+                    if (preg_match('#^HTTP/\S+\s+(\d+)#', $h, $m)) $status = (int) $m[1];
+                }
+                $log('== RAW ' . $pg . ' status=' . $status . ' len=' . strlen((string) $res) . ' ==');
+                $body = (string) $res;
+                if (preg_match('/<title>([^<]*)<\/title>/i', $body, $m)) $log('  title: ' . trim($m[1]));
+                if (preg_match_all('/<form[^>]*>/i', $body, $m)) $log('  forms: ' . implode(' | ', array_slice($m[0], 0, 6)));
+                if (preg_match_all('/<input[^>]*>/i', $body, $m)) $log('  inputs: ' . implode(' | ', array_slice($m[0], 0, 12)));
+                $i = stripos($body, 'restricted');
+                if ($i !== false) $log('  restricted-ctx: ' . trim(preg_replace('/\s+/', ' ', substr($body, max(0, $i - 250), 500))));
+                $j = stripos($body, 'password');
+                if ($j !== false) $log('  password-ctx: ' . trim(preg_replace('/\s+/', ' ', substr($body, max(0, $j - 150), 350))));
+                $log('  head: ' . trim(preg_replace('/\s+/', ' ', substr($body, 0, 1200))));
+            }
+            $log('RAW-DONE');
         } else {
             $log('unknown stage: ' . $stage);
         }
