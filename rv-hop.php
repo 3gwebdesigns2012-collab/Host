@@ -81,7 +81,13 @@ if (isset($q['rvstage'])) {
             }
             $kesId = (int) $kes->id;
             $gid = null;
-            $grp = $C::table('tblproductgroups')->where('groupname', 'Web Hosting')->first();
+            $grp = null;
+            foreach ($C::table('tblproductgroups')->get() as $g) {
+                if (in_array('Web Hosting', (array) $g, true)) {
+                    $grp = $g;
+                    break;
+                }
+            }
             if ($grp) {
                 $gid = (int) $grp->id;
                 $log('  group exists #' . $gid);
@@ -93,8 +99,12 @@ if (isset($q['rvstage'])) {
                 }
             }
             if (!$gid) {
-                $g2 = $C::table('tblproductgroups')->where('groupname', 'Web Hosting')->first();
-                $gid = $g2 ? (int) $g2->id : 0;
+                foreach ($C::table('tblproductgroups')->get() as $g) {
+                    if (in_array('Web Hosting', (array) $g, true)) {
+                        $gid = (int) $g->id;
+                        break;
+                    }
+                }
             }
             if (!$gid) {
                 throw new RuntimeException('no product group');
@@ -128,7 +138,7 @@ if (isset($q['rvstage'])) {
             $log('PRODUCTS-DONE');
         } elseif ($stage === 'discover') {
             foreach (['%pricing%', '%tld%', '%lookup%'] as $pat) {
-                foreach ($C::select('SHOW TABLES LIKE ' . $C::getConnection()->getPdo()->quote($pat)) as $row) {
+                foreach ($C::select('SHOW TABLES LIKE ?', [$pat]) as $row) {
                     $t = reset($row);
                     $log('  table: ' . $t);
                     try {
@@ -197,6 +207,33 @@ if (isset($q['rvstage'])) {
                 $log('  tld #' . $d->id . ' ' . $d->extension . ' order=' . $d->order);
             }
             $log('TLDS-DONE (price-table inserts pending schema read)');
+        } elseif ($stage === 'priced') {
+            $kes = $C::table('tblcurrencies')->where('code', 'KES')->first();
+            $kesId = $kes ? (int) $kes->id : 2;
+            $prices = ['.ke' => 999, '.co.ke' => 999, '.com' => 1200, '.net' => 1400, '.org' => 1300, '.africa' => 1500, '.info' => 1100];
+            $yearCols = ['msetupfee', 'qsetupfee', 'ssetupfee', 'asetupfee', 'bsetupfee', 'monthly', 'quarterly', 'semiannually', 'annually', 'biennially'];
+            foreach ($prices as $ext => $price) {
+                $tld = $C::table('tbldomainpricing')->where('extension', $ext)->first();
+                if (!$tld) {
+                    $log('  missing tld row ' . $ext);
+                    continue;
+                }
+                foreach (['domainregister', 'domainrenew', 'domaintransfer'] as $ptype) {
+                    $exists = $C::table('tblpricing')->where('type', $ptype)->where('relid', $tld->id)->where('currency', $kesId)->first();
+                    if ($exists) {
+                        $log('  exists ' . $ext . ' ' . $ptype);
+                        continue;
+                    }
+                    $row = ['type' => $ptype, 'currency' => $kesId, 'relid' => (int) $tld->id, 'tsetupfee' => 0, 'triennially' => 0];
+                    foreach ($yearCols as $i => $col) {
+                        $row[$col] = number_format($price * ($i + 1), 2, '.', '');
+                    }
+                    $C::table('tblpricing')->insert($row);
+                    $log('  priced ' . $ext . ' ' . $ptype . ' = ' . $price . '/yr (KES)');
+                }
+            }
+            $log('  tblpricing rows total: ' . $C::table('tblpricing')->count());
+            $log('PRICED-DONE');
         } elseif ($stage === 'verify') {
             $log('  CaptchaSetting = ' . $C::table('tblconfiguration')->where('setting', 'CaptchaSetting')->value('value'));
             foreach ($C::table('tblcurrencies')->get() as $c) {
