@@ -77,7 +77,7 @@ class AdminPortalMenu
 
         $map = [
             'remitova.admin' => 'admin.reports.view',
-            'admin.whmcs' => 'admin.orders.view',
+            'admin.billing' => 'admin.orders.view',
             'admin.remitova.operations' => 'admin.orders.view',
             'admin.remitova.orders' => 'admin.orders.view',
             'admin.remitova.catalog' => 'admin.products.view',
@@ -135,7 +135,7 @@ class AdminPortalMenu
                 ['admin.settings.professionals', 'admin.settings.professionals*', '👩‍💻 IT specialist directory'],
             ],
             'Billing & payments' => [
-                ['admin.whmcs', 'admin.whmcs', '🧾 WHMCS billing & hosting'],
+                ['admin.billing', 'admin.billing', '🧾 WHMCS billing & hosting'],
                 ['admin.remitova.operations', 'admin.remitova.operations*', '🧾 Invoices & transactions'],
                 ['admin.remitova.operations', 'admin.remitova.operations*', '💳 Payment gateways & invoices'],
                 ['admin.settings.currencies', 'admin.settings.currencies*', '💱 Currencies & regional pricing'],
