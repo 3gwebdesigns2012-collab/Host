@@ -80,6 +80,11 @@ if (isset($q['rvstage'])) {
                 throw new RuntimeException('KES currency missing — run currency stage first');
             }
             $kesId = (int) $kes->id;
+            $adminUser = (string) $C::table('tbladmins')->value('username');
+            $log('  admin user: ' . $adminUser);
+            if ($adminUser === '') {
+                throw new RuntimeException('no admin user in tbladmins');
+            }
             $gid = null;
             $grp = null;
             foreach ($C::table('tblproductgroups')->get() as $g) {
@@ -133,14 +138,14 @@ if (isset($q['rvstage'])) {
                     'name' => $name,
                     'hidden' => '0',
                     'pricing' => [$kesId => ['monthly' => number_format($price, 2, '.', '')]],
-                ], $rvAdmin);
+                ], $adminUser);
                 $log('  AddProduct ' . $name . ': ' . json_encode($res));
             }
             foreach ($C::table('tblproducts')->get(['id', 'gid', 'name', 'hidden']) as $p) {
                 $log('  product #' . $p->id . ' gid=' . $p->gid . ' ' . $p->name . ' hidden=' . $p->hidden);
             }
-            foreach ($C::table('tblproductpricing')->get() as $pr) {
-                $log('  price #' . $pr->productid . ' cur=' . $pr->currencyid . ' monthly=' . $pr->monthly);
+            foreach ($C::table('tblpricing')->where('type', 'product')->get() as $pr) {
+                $log('  price #' . $pr->relid . ' cur=' . $pr->currency . ' monthly=' . $pr->monthly);
             }
             $log('PRODUCTS-DONE');
         } elseif ($stage === 'discover') {
@@ -247,13 +252,13 @@ if (isset($q['rvstage'])) {
                 $log('  cur #' . $c->id . ' ' . $c->code . ' default=' . $c->default);
             }
             foreach ($C::table('tblproductgroups')->get() as $g) {
-                $log('  group #' . $g->id . ' ' . $g->groupname . ' hidden=' . $g->hidden);
+                $log('  group #' . $g->id . ' ' . json_encode((array) $g));
             }
             foreach ($C::table('tblproducts')->get(['id', 'gid', 'name', 'hidden']) as $p) {
                 $log('  product #' . $p->id . ' gid=' . $p->gid . ' ' . $p->name . ' hidden=' . $p->hidden);
             }
-            foreach ($C::table('tblproductpricing')->get() as $pr) {
-                $log('  price #' . $pr->productid . ' cur=' . $pr->currencyid . ' monthly=' . $pr->monthly);
+            foreach ($C::table('tblpricing')->where('type', 'product')->get() as $pr) {
+                $log('  price #' . $pr->relid . ' cur=' . $pr->currency . ' monthly=' . $pr->monthly);
             }
             foreach ($C::table('tbldomainpricing')->orderBy('order')->get(['id', 'extension']) as $d) {
                 $log('  tld ' . $d->extension);
