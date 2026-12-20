@@ -1,68 +1,59 @@
 <?php
-// rv-hop v6 — follow redirect chains for the domain-search flow (max 6 hops).
+// rv-hop v7 — inventory every /whmcs/... reference WHMCS emits in its HTML
+// (form actions + links) across key pages, to size the deny-exemption need.
 ob_start(); ob_end_clean();
 header('Content-Type: text/plain');
-echo "HOP6-ALIVE\n";
+echo "HOP7-ALIVE\n";
 $q = $_GET;
 $tok = '45d93604f3adb1b4ee3fad42781f31ec';
 if (!isset($q['k']) || $q['k'] !== $tok) { echo "bad token\n"; exit; }
 
-function hop_get($url, $timeout = 15) {
+function fetchu($path) {
     $ctx = stream_context_create(['http' => [
         'method' => 'GET',
-        'header' => "Host: remitova.co.ke\r\nUser-Agent: rv-hop/6\r\nX-Forwarded-Proto: https\r\nConnection: close\r\n",
-        'timeout' => $timeout,
-        'follow_location' => 0,
-        'ignore_errors' => true,
+        'header' => "Host: remitova.co.ke\r\nUser-Agent: rv-hop/7\r\nX-Forwarded-Proto: https\r\nConnection: close\r\n",
+        'timeout' => 15, 'follow_location' => 0, 'ignore_errors' => true,
     ], 'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
-    $t0 = microtime(true);
-    $res = @file_get_contents($url, false, $ctx);
-    $ms = (int) round((microtime(true) - $t0) * 1000);
-    $status = 0; $loc = '';
+    $res = @file_get_contents('https://remitova.co.ke' . $path, false, $ctx);
+    $status = 0;
     foreach (($http_response_header ?? []) as $h) {
-        if (preg_match('#^HTTP/\S+\s+(\d+)#', $h, $m)) { $status = (int) $m[1]; }
-        if (stripos($h, 'location:') === 0) { $loc = trim(substr($h, 9)); }
+        if (preg_match('#^HTTP/\S+\s+(\d+)#', $h, $m)) $status = (int) $m[1];
     }
-    if ($res === false && $status === 0) {
-        $e = error_get_last();
-        return ['err' => ($e['message'] ?? 'unknown'), 'ms' => $ms];
-    }
-    return ['status' => $status, 'loc' => $loc, 'body' => (string) $res, 'ms' => $ms];
+    return [$status, (string) $res];
 }
 
-function chain($start, $maxHops = 6) {
-    $url = $start;
-    for ($i = 0; $i < $maxHops; $i++) {
-        $r = hop_get($url);
-        if (isset($r['err'])) { echo "  hop{$i} {$url} FAILED {$r['err']} ({$r['ms']}ms)\n"; return; }
-        echo "  hop{$i} {$url} -> {$r['status']} ({$r['ms']}ms)" . ($r['loc'] !== '' ? " loc={$r['loc']}" : '') . "\n";
-        if ($r['status'] >= 300 && $r['status'] < 400 && $r['loc'] !== '') {
-            $loc = $r['loc'];
-            if (strpos($loc, 'http') === 0) { $url = $loc; }
-            elseif (strpos($loc, '/') === 0) { $url = 'https://remitova.co.ke' . $loc; }
-            else { $url = preg_replace('#/[^/]*$#', '/' . $loc, $url); }
-            continue;
-        }
-        // terminal
-        $title = '';
-        if (preg_match('/<title>([^<]*)<\/title>/i', $r['body'], $m)) $title = trim($m[1]);
-        echo "  FINAL len=" . strlen($r['body']) . " title={$title}\n";
-        foreach (['exampletest123', 'Could not load', 'domainchecker', 'name="query"', 'name="sld"', 'Check Availability', 'Search Domains', 'Register Domain', 'domain search'] as $mk) {
-            if (stripos($r['body'], $mk) !== false) echo "  HAS: {$mk}\n";
-        }
-        if (preg_match_all('/<form[^>]*>/i', $r['body'], $m)) echo '  forms: ' . implode(' | ', array_slice($m[0], 0, 5)) . "\n";
-        return;
-    }
-    echo "  (max hops)\n";
-}
-
-$targets = [
-    'https://remitova.co.ke/cart.php?a=add&domain=register&query=exampletest123',
-    'https://remitova.co.ke/whmcs/index.php?rp=/store&query=exampletest123&a=add&domain=register',
+$pages = [
+    '/login.php',
+    '/cart.php?a=add&domain=register&query=probex',
+    '/submitticket.php',
+    '/clientarea.php',
+    '/knowledgebase.php',
 ];
-foreach ($targets as $t) {
-    echo "== CHAIN {$t} ==\n";
-    chain($t);
+$seen = [];
+foreach ($pages as $p) {
+    [$st, $body] = fetchu($p);
+    echo "== {$p} -> {$st} len=" . strlen($body) . " ==\n";
+    if (preg_match_all('#(/whmcs/[A-Za-z0-9._-]+)#', $body, $m)) {
+        foreach ($m[1] as $ref) {
+            if (!isset($seen[$ref])) $seen[$ref] = ['count' => 0, 'pages' => [], 'ctx' => ''];
+            $seen[$ref]['count']++;
+            $seen[$ref]['pages'][] = $p;
+            if ($seen[$ref]['ctx'] === '') {
+                $i = strpos($body, $ref);
+                $seen[$ref]['ctx'] = trim(preg_replace('/\s+/', ' ', substr($body, max(0, $i - 60), 140)));
+            }
+        }
+    }
+    // form actions
+    if (preg_match_all('/<form[^>]*action=["\']([^"\']+)["\']/i', $body, $m)) {
+        echo '  form-actions: ' . implode(' | ', array_unique($m[1])) . "\n";
+    }
+}
+echo "== DISTINCT /whmcs/ refs ==\n";
+ksort($seen);
+foreach ($seen as $ref => $info) {
+    echo "  {$ref} x{$info['count']} (" . implode(',', array_unique($info['pages'])) . ")\n";
+    echo "      ctx: {$info['ctx']}\n";
 }
 echo "OK\n";
 @unlink(__FILE__);
