@@ -122,6 +122,13 @@ ServerSignature Off
     RewriteCond %{DOCUMENT_ROOT}/whmcs/whmadmin -d
     RewriteRule ^admin-portal/?$ /whmadmin/ [R=302,L,NC]
 
+    # Root shims: tiny require-wrappers at the docroot so WHMCS sees a root
+    # SCRIPT_NAME and generates root-based URLs (never /whmcs). The physical
+    # file must win over the mounts below, so pass through first. Temporary —
+    # delete together with the shims at cleanup.
+    RewriteCond %{DOCUMENT_ROOT}/login.php -f
+    RewriteRule ^login\\.php$ - [L]
+
     # Native WHMCS endpoints at root (in-app links, gateway IPN/callbacks,
     # password reset). Root-relative because SystemURL = site root.
     RewriteCond %{DOCUMENT_ROOT}/whmcs/clientarea.php -f

@@ -71,6 +71,17 @@ curl_setopt_array($ch, [
 curl_setopt($ch, CURLOPT_URL, $base . '/login.php');
 $html = (string) curl_exec($ch);
 $getCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+$gHop = 0;
+while ($getCode >= 300 && $getCode < 400 && $gHop < 3) {
+    $gNext = (string) curl_getinfo($ch, CURLINFO_REDIRECT_URL);
+    if ($gNext === '') {
+        break;
+    }
+    curl_setopt($ch, CURLOPT_URL, $gNext);
+    $html = (string) curl_exec($ch);
+    $getCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $gHop++;
+}
 if ($getCode !== 200 || $html === '') {
     curl_close($ch);
     @unlink($jar);

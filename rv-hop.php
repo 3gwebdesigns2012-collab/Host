@@ -462,8 +462,19 @@ if (isset($q['rvstage'])) {
             } else {
                 $log('  tbladmins count=' . $C::table('tbladmins')->count() . ' (kept)');
             }
+            // WHMCS 9 verifies against passwordhash (not password) — fill both,
+            // reset any lockout counters, then re-verify.
+            $hash = password_hash($pw, PASSWORD_DEFAULT);
+            $upd = ['password' => $hash, 'loginattempts' => 0];
+            if (isset($cols['passwordhash'])) { $upd['passwordhash'] = $hash; }
+            if (isset($cols['disabled'])) { $upd['disabled'] = 0; }
+            if (isset($cols['requirespwchange'])) { $upd['requirespwchange'] = 0; }
+            $C::table('tbladmins')->where('username', $rvAdmin)->update($upd);
             $stored = (string) $C::table('tbladmins')->where('username', $rvAdmin)->value('password');
-            $log('  password_verify=' . (password_verify($pw, $stored) ? 'OK' : 'FAIL format=' . substr($stored, 0, 4)));
+            $stored2 = isset($cols['passwordhash']) ? (string) $C::table('tbladmins')->where('username', $rvAdmin)->value('passwordhash') : '';
+            $log('  password_verify(password)=' . (password_verify($pw, $stored) ? 'OK' : 'FAIL')
+                . ' passwordhash=' . ($stored2 === '' ? '<empty>' : (password_verify($pw, $stored2) ? 'OK' : ('FAIL format=' . substr($stored2, 0, 4))))
+                . ' loginattempts=' . $C::table('tbladmins')->where('username', $rvAdmin)->value('loginattempts'));
             $ipk = $C::table('tblconfiguration')->where('setting', 'DisableSessionIPCheck')->first();
             if ($ipk) { $C::table('tblconfiguration')->where('setting', 'DisableSessionIPCheck')->update(['value' => '1']); }
             else { $C::table('tblconfiguration')->insert(['setting' => 'DisableSessionIPCheck', 'value' => '1']); }
@@ -479,7 +490,17 @@ if (isset($q['rvstage'])) {
             ]);
             curl_setopt($ch, CURLOPT_URL, $base . '/login.php');
             $html = (string) curl_exec($ch);
-            $log('  GET login.php => ' . curl_getinfo($ch, CURLINFO_HTTP_CODE) . ' len=' . strlen($html));
+            $gCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $gHop = 0;
+            while ($gCode >= 300 && $gCode < 400 && $gHop < 3) {
+                $gNext = (string) curl_getinfo($ch, CURLINFO_REDIRECT_URL);
+                if ($gNext === '') { break; }
+                curl_setopt($ch, CURLOPT_URL, $gNext);
+                $html = (string) curl_exec($ch);
+                $gCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                $gHop++;
+            }
+            $log('  GET login.php => ' . $gCode . ' len=' . strlen($html) . ' hops=' . $gHop);
             $fields = [];
             $postUrl = $base . '/login.php';
             if (preg_match_all('/<form([^>]*)>(.*?)<\/form>/is', $html, $fms, PREG_SET_ORDER)) {
@@ -536,6 +557,15 @@ if (isset($q['rvstage'])) {
             $title = preg_match('/<title>([^<]+)<\/title>/i', $idx, $tm) ? trim($tm[1]) : '-';
             $log('  final => ' . $ic . ' pwdform=' . ($hasPw ? 'yes' : 'no') . ' title=' . $title);
             $log('  HANDSHAKE=' . ($ic === 200 && !$hasPw ? 'SUCCESS' : 'FAILED'));
+            // Browser-shaped check: does the ROOT /whmadmin/ render the
+            // dashboard with this session (post-auth, no /whmcs URL)?
+            curl_setopt($ch, CURLOPT_URL, 'https://remitova.co.ke/whmadmin/');
+            $rt = (string) curl_exec($ch);
+            $rc = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $rLoc = (string) curl_getinfo($ch, CURLINFO_REDIRECT_URL);
+            $rPw = (stripos($rt, 'type="password"') !== false || stripos($rt, "type='password'") !== false);
+            $rTitle = preg_match('/<title>([^<]+)<\/title>/i', $rt, $tm) ? trim($tm[1]) : '-';
+            $log('  ROOT /whmadmin/ with session => ' . $rc . ' loc=' . ($rLoc ?: '-') . ' pwdform=' . ($rPw ? 'yes' : 'no') . ' title=' . $rTitle);
             curl_close($ch);
             @unlink($jar);
             $log('MKADMIN-DONE');
