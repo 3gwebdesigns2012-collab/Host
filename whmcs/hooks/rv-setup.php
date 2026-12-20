@@ -1,12 +1,16 @@
 <?php
-// TEMPORARY WHMCS configuration one-shot (self-deletes when finished).
-// Trigger from any WHMCS client-area page:
-//   GET /whmcs/index.php?rp=/store&rvsetup=<token>&rvstage=<diag|captcha|products|tlds|verify>
-// Stages append their output to rv-setup.result (read it via /rv-hop.php?k=<token>).
-// No credentials live in this file — it runs inside the authenticated WHMCS runtime.
+// TEMPORARY WHMCS configuration one-shot (self-deletes on final stage).
+// Trigger: GET any WHMCS client page with ?rvsetup=<token>&rvstage=<diag|captcha|verify>
+// Load marker proves inclusion; stages append to rv-setup.result (read via /rv-hop.php).
+@file_put_contents(
+    __DIR__ . '/rv-setup.loaded',
+    date('c') . ' uri=' . ($_SERVER['REQUEST_URI'] ?? '?') . ' getkeys=' . implode(',', array_keys($_GET)) . "\n",
+    FILE_APPEND
+);
+
 use WHMCS\Database\Capsule;
 
-add_hook('ClientAreaPage', 1, function ($vars) {
+$rvSetup = function ($vars) {
     $tok = '45d93604f3adb1b4ee3fad42781f31ec';
     if (!isset($_GET['rvsetup']) || !hash_equals($tok, (string) $_GET['rvsetup'])) {
         return;
@@ -19,7 +23,7 @@ add_hook('ClientAreaPage', 1, function ($vars) {
     $log = function ($msg) use ($resultFile) {
         file_put_contents($resultFile, $msg . "\n", FILE_APPEND);
     };
-    $log('== STAGE ' . date('c') . ' ' . $stage . ' ==');
+    $log('== STAGE ' . date('c') . ' ' . $stage . ' hookpoint-fired ==');
 
     try {
         if ($stage === 'diag') {
@@ -36,38 +40,33 @@ add_hook('ClientAreaPage', 1, function ($vars) {
                 $log('  #' . $g->id . ' ' . $g->groupname . ' hidden=' . $g->hidden);
             }
             $log('-- products --');
-            foreach (Capsule::table('tblproducts')->get(['id', 'gid', 'type', 'name', 'hidden', 'available'] ) as $p) {
+            foreach (Capsule::table('tblproducts')->get(['id', 'gid', 'type', 'name', 'hidden']) as $p) {
                 $log('  #' . $p->id . ' gid=' . $p->gid . ' ' . $p->type . ' ' . $p->name . ' hidden=' . $p->hidden);
             }
             $log('-- domain tables --');
             foreach (Capsule::select("SHOW TABLES LIKE '%domain%'") as $row) {
                 $log('  table: ' . reset($row));
             }
-            foreach (Capsule::select("SHOW TABLES LIKE '%registrar%'") as $row) {
-                $log('  table: ' . reset($row));
-            }
-            $log('-- tbldomainpricing structure+rows --');
+            $log('-- tbldomainpricing --');
             try {
                 foreach (Capsule::select('SHOW COLUMNS FROM tbldomainpricing') as $col) {
                     $log('  col: ' . $col->Field . ' ' . $col->Type);
                 }
-                foreach (Capsule::table('tbldomainpricing')->get() as $d) {
+                foreach (Capsule::table('tbldomainpricing')->limit(20)->get() as $d) {
                     $log('  row: ' . json_encode($d));
                 }
             } catch (\Exception $e) {
                 $log('  tbldomainpricing: ' . $e->getMessage());
             }
-            $log('-- domain-related config --');
+            $log('-- domain/registrar config --');
             foreach (Capsule::table('tblconfiguration')->where('setting', 'like', '%omain%')->get(['setting', 'value']) as $r) {
                 $log('  ' . $r->setting . ' = ' . $r->value);
             }
-            $log('-- registrar config --');
             foreach (Capsule::table('tblconfiguration')->where('setting', 'like', '%egistrar%')->get(['setting', 'value']) as $r) {
                 $log('  ' . $r->setting . ' = ' . $r->value);
             }
             $log('DIAG-DONE');
         } elseif ($stage === 'captcha') {
-            // Disable captcha on the domain checker + order forms (search UX).
             $targets = ['CaptchaSettingFormDomainChecker', 'CaptchaSettingFormOrder', 'CaptchaSettingFormDomainLookup'];
             $found = 0;
             foreach ($targets as $key) {
@@ -78,7 +77,6 @@ add_hook('ClientAreaPage', 1, function ($vars) {
                     $found++;
                 }
             }
-            // Any remaining form-specific captcha keys: report (do not blanket-change).
             foreach (Capsule::table('tblconfiguration')->where('setting', 'like', 'CaptchaSettingForm%')->get(['setting', 'value']) as $r) {
                 $log('  present: ' . $r->setting . ' = ' . $r->value);
             }
@@ -94,7 +92,7 @@ add_hook('ClientAreaPage', 1, function ($vars) {
                 $log('  product #' . $p->id . ' gid=' . $p->gid . ' ' . $p->name . ' hidden=' . $p->hidden);
             }
             try {
-                foreach (Capsule::table('tbldomainpricing')->get() as $d) {
+                foreach (Capsule::table('tbldomainpricing')->limit(30)->get() as $d) {
                     $log('  tld: ' . json_encode($d));
                 }
             } catch (\Exception $e) {
@@ -102,16 +100,19 @@ add_hook('ClientAreaPage', 1, function ($vars) {
             }
             $log('VERIFY-DONE');
         } else {
-            $log('unknown stage');
+            $log('unknown stage: ' . $stage);
         }
     } catch (\Throwable $e) {
         $log('ERROR: ' . $e->getMessage());
     }
 
-    // Self-delete once the final stage has run.
     if ($stage === 'verify') {
-        @unlink(__FILE__);
         $log('hook self-deleted');
+        @unlink(__FILE__);
     }
     return '';
-});
+};
+
+foreach (['ClientAreaPage', 'ClientAreaHeadOutput', 'ClientAreaFooterOutput', 'KnowledgebasePage', 'PreLogin', 'Login', 'ShoppingCartOutput', 'ClientAreaHome', 'AfterClientAreaPage'] as $rvPoint) {
+    add_hook($rvPoint, 1, $rvSetup);
+}

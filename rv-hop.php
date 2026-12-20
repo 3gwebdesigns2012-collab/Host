@@ -1,6 +1,6 @@
 <?php
-// rv-hop v8 — persistent reader for whmcs/hooks/rv-setup.result (config one-shot output).
-// DELETE at cleanup together with whmcs/hooks/rv-setup.php + rv-setup.result.
+// rv-hop v9 — reader for the WHMCS config one-shot (loaded marker + result).
+// DELETE at cleanup together with whmcs/hooks/rv-setup.php(+.loaded/.result).
 ob_start(); ob_end_clean();
 header('Content-Type: text/plain');
 $q = $_GET;
@@ -10,10 +10,17 @@ if (!isset($q['k']) || $q['k'] !== $tok) {
     echo "not found\n";
     exit;
 }
-$p = __DIR__ . '/whmcs/hooks/rv-setup.result';
-if (!is_file($p)) {
-    echo "NO RESULT FILE (hook not triggered yet)\n";
-    echo "hook exists: " . (is_file(__DIR__ . '/whmcs/hooks/rv-setup.php') ? 'yes' : 'no') . "\n";
-    exit;
+$base = __DIR__ . '/whmcs/hooks/';
+echo 'hook file: ' . (is_file($base . 'rv-setup.php') ? 'yes' : 'no') . "\n";
+echo '== loaded marker ==';
+if (is_file($base . 'rv-setup.loaded')) {
+    echo "\n" . (string) file_get_contents($base . 'rv-setup.loaded');
+} else {
+    echo " (absent — WHMCS never included the hook file)\n";
 }
-echo (string) file_get_contents($p);
+echo '== result ==';
+if (is_file($base . 'rv-setup.result')) {
+    echo "\n" . (string) file_get_contents($base . 'rv-setup.result');
+} else {
+    echo " (absent — hook callback never ran)\n";
+}
