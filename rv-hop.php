@@ -1,42 +1,22 @@
 <?php
-// rv-hop v4 — find the working WHMCS 9 domain-search route + read entry logic.
+// rv-hop v5 — verify WHMCS 9 Store renders + how domain search accepts params.
 ob_start(); ob_end_clean();
 header('Content-Type: text/plain');
-echo "HOP4-ALIVE\n";
+echo "HOP5-ALIVE\n";
 $q = $_GET;
 $tok = '45d93604f3adb1b4ee3fad42781f31ec';
 if (!isset($q['k']) || $q['k'] !== $tok) { echo "bad token\n"; exit; }
 
-// --- local file reads (diagnosis only) ---
-foreach (['whmcs/.htaccess', 'whmcs/domainchecker.php'] as $f) {
-    $p = __DIR__ . '/' . $f;
-    echo "== FILE {$f} ==";
-    if (!is_file($p)) { echo " (missing)\n"; continue; }
-    $src = (string) file_get_contents($p);
-    echo ' (' . strlen($src) . " bytes)\n";
-    echo substr($src, 0, 3000) . "\n";
-}
-$cfg = (string) @file_get_contents(__DIR__ . '/whmcs/configuration.php');
-echo "== CONFIG settings (filtered) ==\n";
-foreach (explode("\n", $cfg) as $line) {
-    if (preg_match('/RouteUriPathMode|Template|OrderFormTemplate|SystemURL|DomainForwarding|suggest/', $line)) {
-        echo trim($line) . "\n";
-    }
-}
-
-// --- URL probes ---
 $targets = [
-    '/whmcs/domainchecker.php?sld=probe1&tld=com' => 15,
-    '/whmcs/index.php?rp=/domainchecker&step=1' => 15,
-    '/whmcs/index.php?rp=/domains' => 15,
-    '/cart.php?action=domains' => 15,
-    '/whmcs/index.php?rp=/cart&action=domains' => 15,
-    '/whmcs/index.php?rp=/order' => 15,
+    '/whmcs/index.php?rp=/store' => 20,
+    '/whmcs/index.php?rp=/store&sld=hopv5&tld=com' => 20,
+    '/whmcs/cart.php' => 15,
+    '/whmcs/index.php?rp=/store&register_domain=hopv5.com' => 20,
 ];
 foreach ($targets as $t => $to) {
     $ctx = stream_context_create(['http' => [
         'method' => 'GET',
-        'header' => "Host: remitova.co.ke\r\nUser-Agent: rv-hop/4\r\nX-Forwarded-Proto: https\r\nConnection: close\r\n",
+        'header' => "Host: remitova.co.ke\r\nUser-Agent: rv-hop/5\r\nX-Forwarded-Proto: https\r\nConnection: close\r\n",
         'timeout' => $to,
         'follow_location' => 0,
         'ignore_errors' => true,
@@ -52,8 +32,13 @@ foreach ($targets as $t => $to) {
     $title = '';
     if (preg_match('/<title>([^<]*)<\/title>/i', $res, $m)) $title = trim($m[1]);
     echo '  len=' . strlen($res) . " title={$title}\n";
-    if (preg_match('/name=["\']sld|domainchecker|search.?domain|Register a Domain|Find your/i', $res, $m)) {
-        echo "  MARKER: {$m[0]}\n";
+    // domain-search form anatomy
+    if (preg_match_all('/<form[^>]*>/i', $res, $m)) echo '  forms: ' . implode(' | ', array_slice($m[0], 0, 6)) . "\n";
+    if (preg_match_all('/<input[^>]*(?:name=["\'](sld|tld|domain[^"\' ]*|keywords?|search[^"\' ]*)["\'])[^>]*>/i', $res, $m)) {
+        echo '  inputs: ' . implode(' | ', array_slice($m[0], 0, 8)) . "\n";
+    }
+    if (preg_match('/<title>[^<]*<\/title>.*?<body[^>]*>/is', $res)) {
+        echo '  bodyhead: ' . str_replace("\0", '', substr(preg_replace('/\s+/', ' ', $res), 0, 900)) . "\n";
     }
 }
 echo "OK\n";
