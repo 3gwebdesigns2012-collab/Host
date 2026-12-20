@@ -2,9 +2,9 @@
 @php
     $sections=$homeSections??[];
     $brand=\App\Support\BrandingConfig::site();
-    $heroTitle=$sections['hero_title']??$cmsPage?->title??'';
-    $heroHighlight=$sections['hero_highlight']??'';
-    $heroDescription=$sections['hero_description']??$cmsPage?->subtitle??'';
+    $heroTitle=$sections['hero_title']??$cmsPage?->title??'Power Your Online Success';
+    $heroHighlight=$sections['hero_highlight']??'with Remitova';
+    $heroDescription=$sections['hero_description']??$cmsPage?->subtitle??'Reliable web hosting, powerful IT solutions and expert support — all in one place.';
     $activeTenant = app()->bound('tenant') ? app('tenant') : null;
     $isPrimaryTenant = ! $activeTenant || $activeTenant->is_primary;
     $resolvedHomeMeta = \App\Support\SeoMetaResolver::resolveHomeMeta(null, $activeTenant, null, $brand);
@@ -15,11 +15,55 @@
         $homeMetaDescription = $safeSavedMetaDescription ?: ($homeMetaDescription ?: (trim((string) $heroDescription) ?: trim((string) ($brand['about_short'] ?? ''))));
     }
     $savedOgDescription=trim((string) ($cmsPage?->og_description ?? ''));
-    $safeSavedOgDescription=\App\Support\SeoMetaResolver::sanitizeText($savedOgDescription, (string) ($brand['trade_name'] ?? ''));
+    $safeOgDescription=\App\Support\SeoMetaResolver::sanitizeText($savedOgDescription, (string) ($brand['trade_name'] ?? ''));
     $homeOgDescription=trim((string) ($resolvedHomeMeta['og_description'] ?? ''));
     if ($isPrimaryTenant && empty($resolvedHomeMeta['description_is_custom'])) {
-        $homeOgDescription = $safeSavedOgDescription ?: ($homeOgDescription ?: $homeMetaDescription);
+        $homeOgDescription = $safeOgDescription ?: ($homeOgDescription ?: $homeMetaDescription);
     }
+    $rvCategories=[
+        ['icon'=>'🖥️','label'=>'Web Hosting','url'=>'/hosting'],
+        ['icon'=>'🌐','label'=>'Domains','url'=>'/domains'],
+        ['icon'=>'☁️','label'=>'VPS & Cloud','url'=>'/services/hosting'],
+        ['icon'=>'🎨','label'=>'Website Design','url'=>'/services/website-development'],
+        ['icon'=>'💻','label'=>'Software Development','url'=>'/services/software-development'],
+        ['icon'=>'🛠️','label'=>'Managed IT Services','url'=>'/services'],
+        ['icon'=>'📈','label'=>'Digital Marketing','url'=>'/services/digital-marketing'],
+    ];
+    $rvHostingPlans=[
+        ['name'=>'Starter','tag'=>'Perfect for personal projects','price'=>'299','popular'=>false,'features'=>['1 Website','10 GB SSD Storage','Free SSL']],
+        ['name'=>'Business','tag'=>'Power your business online','price'=>'599','popular'=>true,'features'=>['Unlimited Websites','50 GB SSD Storage','Free Domain']],
+        ['name'=>'Pro','tag'=>'For high performance needs','price'=>'999','popular'=>false,'features'=>['Unlimited Websites','100 GB SSD Storage','Free Domain','Priority Support']],
+    ];
+    $rvWhy=[
+        ['icon'=>'⚡','title'=>'Blazing Fast Performance','text'=>'Experience lightning fast speeds.'],
+        ['icon'=>'🛡️','title'=>'Enterprise-Grade Security','text'=>'Your data is always protected.'],
+        ['icon'=>'🎧','title'=>'24/7 Expert Support','text'=>'Get help anytime, anywhere.'],
+        ['icon'=>'💰','title'=>'Affordable Plans','text'=>'Premium services at great prices.'],
+        ['icon'=>'🤝','title'=>'Trusted Partner','text'=>'Join thousands of satisfied clients.'],
+    ];
+    $rvServices=[
+        ['icon'=>'🖥️','title'=>'Web Hosting','text'=>'Reliable Website Hosting Solutions','url'=>'/services/hosting'],
+        ['icon'=>'🌐','title'=>'Domain Registration','text'=>'Get your perfect domain name','url'=>'/services/domains'],
+        ['icon'=>'☁️','title'=>'VPS & Cloud','text'=>'Scalable Cloud Infrastructure','url'=>'/services/hosting'],
+        ['icon'=>'🎨','title'=>'Website Design','text'=>'Professional Responsive Websites','url'=>'/services/website-development'],
+        ['icon'=>'💻','title'=>'Software Development','text'=>'Custom Software Solutions','url'=>'/services/software-development'],
+        ['icon'=>'🛠️','title'=>'Managed IT Services','text'=>'Keep Your Business Secure','url'=>'/services'],
+        ['icon'=>'🚀','title'=>'Digital Marketing','text'=>'Grow Your Brand Online','url'=>'/services/digital-marketing'],
+        ['icon'=>'📊','title'=>'IT Consulting','text'=>'Expert Technology Consulting','url'=>'/services'],
+    ];
+    $rvWhmcsFeatures=[
+        ['icon'=>'👤','title'=>'Client Login','text'=>'Access your account','url'=>'/clientarea.php'],
+        ['icon'=>'🧾','title'=>'View Invoices','text'=>'Check your billing','url'=>'/clientarea.php'],
+        ['icon'=>'🎫','title'=>'Support Tickets','text'=>'Get help & advice','url'=>'/index.php?rp=/supporttickets'],
+        ['icon'=>'📚','title'=>'Knowledge Base','text'=>'Find guides & tutorials','url'=>'/index.php?rp=/knowledgebase'],
+        ['icon'=>'🔗','title'=>'Domain Management','text'=>'Manage your domains','url'=>'/index.php?rp=/clientarea/domains'],
+        ['icon'=>'⬆️','title'=>'Order & Upgrade','text'=>'Enhance your service','url'=>'/cart.php'],
+    ];
+    $rvTestimonials=[
+        ['initials'=>'JM','name'=>'James Mwangi','role'=>'Business Owner, Nairobi','quote'=>'Remitova has been our go-to hosting provider. Fast, reliable and excellent support!'],
+        ['initials'=>'AW','name'=>'Amina Wanjiku','role'=>'Executive, Kenya','quote'=>'Professional and affordable. Their support team is amazing!'],
+        ['initials'=>'DO','name'=>'David Ochieng','role'=>'IT Manager, Mombasa','quote'=>'Top-notch services. Our website has never been faster!'],
+    ];
 @endphp
 @section('title',$cmsPage?->meta_title??'')
 @section('meta_description',$homeMetaDescription)
@@ -31,54 +75,243 @@
 @endpush
 @section('content')
 <div class="w-full">
-    <section class="relative isolate overflow-hidden bg-[#0b1325] text-white min-h-[460px] md:min-h-[540px] flex items-center">
-        @if($cmsPage)<div class="absolute inset-0 bg-cover bg-center opacity-20" style="background-image:url('{{ asset($cmsPage->resolvedHeroImage()) }}')" aria-hidden="true"></div>@endif
-        <div class="absolute inset-0 opacity-50" aria-hidden="true" style="background:radial-gradient(circle at 72% 36%,#287259 0,transparent 30%),radial-gradient(circle at 91% 80%,#b42336 0,transparent 25%),linear-gradient(115deg,#0b1325,#132a49 58%,#163b3d)"></div>
-        <div class="absolute right-[8%] top-[8%] hidden lg:block w-[440px] h-[440px] rounded-full border border-white/10 shadow-[0_0_0_44px_rgba(255,255,255,.025),0_0_0_90px_rgba(255,255,255,.02)]" aria-hidden="true"></div>
-        <div class="relative z-10 w-full px-5 md:px-10 xl:px-16 py-16">
+
+    {{-- ============ HERO ============ --}}
+    <section class="relative isolate overflow-hidden bg-[#0b1325] text-white">
+        <div class="absolute inset-0 bg-cover bg-center opacity-60" style="background-image:url('{{ asset('/images/remitova/hero-server.jpg') }}')" aria-hidden="true"></div>
+        <div class="absolute inset-0" aria-hidden="true" style="background:linear-gradient(100deg,#0b1325 8%,rgba(11,19,37,.88) 46%,rgba(11,19,37,.35) 78%,rgba(11,19,37,.6) 100%)"></div>
+        <div class="relative z-10 w-full px-5 md:px-10 xl:px-16 py-16 md:py-24">
             <div class="max-w-3xl">
-                <div class="inline-flex items-center gap-2 rounded-full border border-emerald-300/25 bg-white/10 px-3 py-1.5 text-[11px] font-bold text-emerald-100"><span class="h-2 w-2 rounded-full bg-[#baf365]"></span>{{ $sections['hero_brand_label']??'' }} · {{ $sections['hero_kicker']??'' }}</div>
-                <h1 class="kad-h1 mt-5 max-w-3xl font-extrabold leading-[1.04] tracking-tight">{{ $heroTitle }}<br><span class="text-[#baf365]">{{ $heroHighlight }}</span></h1>
-                <p class="kad-lead mt-5 max-w-2xl text-slate-200">{{ $heroDescription }}</p>
-                <div class="mt-7 flex flex-wrap gap-3"><a href="{{ $sections['primary_cta_url']??'/services' }}" class="inline-flex min-h-[48px] items-center gap-2 rounded-xl bg-[#dc2626] px-6 text-sm font-extrabold text-white shadow-lg transition hover:bg-[#b91c1c]">{{ $sections['primary_cta_label']??'' }} <span aria-hidden="true">↗</span></a><a href="{{ $sections['secondary_cta_url']??'/projects' }}" class="inline-flex min-h-[48px] items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-6 text-sm font-bold text-white transition hover:bg-white/15">{{ $sections['secondary_cta_label']??'' }} <span aria-hidden="true">→</span></a></div>
-                @if(!empty($sections['trust_points']))<div class="mt-7 flex flex-wrap gap-x-5 gap-y-2 text-xs font-semibold text-slate-200">@foreach($sections['trust_points'] as $point)<span>✓ {{ $point }}</span>@endforeach</div>@endif
+                <h1 class="text-3xl font-black leading-[1.12] tracking-tight md:text-5xl">{{ $heroTitle }}<br><span class="text-[#5ec8f2]">{{ $heroHighlight }}</span></h1>
+                <p class="mt-5 max-w-xl text-sm leading-6 text-slate-300 md:text-base">{{ $heroDescription }}</p>
+                <div class="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-xs font-bold text-slate-200 md:text-sm">
+                    @foreach(($sections['trust_points']??['99.9% Uptime','Free SSL Certificates','24/7 Expert Support']) as $point)
+                        <span class="inline-flex items-center gap-2"><span class="flex h-5 w-5 items-center justify-center rounded-full bg-[#15803d] text-[10px] text-white">✓</span>{{ $point }}</span>
+                    @endforeach
+                </div>
+                <div class="mt-8 flex flex-wrap gap-3">
+                    <a href="{{ $sections['primary_cta_url']??'/hosting' }}" class="inline-flex min-h-[48px] items-center gap-2 rounded-lg bg-[#dc2626] px-7 text-sm font-extrabold text-white shadow-lg transition hover:bg-[#b91c1c]">{{ $sections['primary_cta_label']??'Get Started Now' }} <span aria-hidden="true">→</span></a>
+                    <a href="{{ $sections['secondary_cta_url']??'/services' }}" class="inline-flex min-h-[48px] items-center gap-2 rounded-lg border border-white/30 bg-white/10 px-7 text-sm font-bold text-white transition hover:bg-white/20"><span aria-hidden="true">▶</span>{{ $sections['secondary_cta_label']??'Explore Services' }}</a>
+                </div>
             </div>
         </div>
-        <div class="absolute bottom-0 left-0 h-1.5 w-full bg-gradient-to-r from-black via-white via-30% to-emerald-700" aria-hidden="true"></div>
+        <div class="absolute right-[6%] top-[16%] hidden rotate-[-8deg] rounded-xl bg-[#1d4ed8] px-5 py-3 text-center shadow-2xl lg:block">
+            <div class="text-sm font-black leading-tight text-white">Your<br>Trusted<br>IT Partner</div>
+        </div>
+        <div class="absolute bottom-0 left-0 h-1.5 w-full bg-gradient-to-r from-[#0b1325] via-white to-[#15803d]" aria-hidden="true"></div>
     </section>
 
-    <div class="kad-full relative z-10 -mt-1"><div class="mx-auto grid max-w-7xl grid-cols-2 gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl md:grid-cols-4 md:p-5">
-        <div class="p-2"><div class="text-2xl font-black text-slate-900">{{ number_format($serviceCount) }}</div><div class="mt-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">{{ $sections['stat_services_label']??'' }}</div></div>
-        <div class="p-2"><div class="text-2xl font-black text-slate-900">{{ $homeCategories->count() }}</div><div class="mt-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">{{ $sections['stat_categories_label']??'' }}</div></div>
-        <div class="p-2"><div class="text-2xl font-black text-slate-900">{{ $featuredPackages->count() }}</div><div class="mt-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">{{ $sections['stat_packages_label']??'' }}</div></div>
-        <div class="p-2"><div class="text-xl font-black text-slate-900">{{ $tenant?->country_name??'' }}</div><div class="mt-1 text-[11px] font-bold uppercase tracking-wide text-slate-500">{{ $sections['stat_region_label']??'' }}</div></div>
-    </div></div>
-
-    <section class="kad-full py-14 md:py-20"><div class="mx-auto max-w-7xl">
-        <div class="max-w-2xl"><div class="text-xs font-black uppercase tracking-[.18em] text-emerald-700">{{ $sections['services_eyebrow']??'' }}</div><h2 class="kad-h2 mt-3 font-extrabold tracking-tight text-slate-950">{{ $sections['services_title']??'' }}</h2><p class="mt-3 text-sm leading-6 text-slate-600">{{ $sections['services_description']??'' }}</p></div>
-        <div class="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            @forelse($homeCategories as $category)<a href="/services/{{ $category->slug }}" class="group rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-1 hover:border-emerald-300 hover:shadow-lg"><div class="flex h-11 w-11 items-center justify-center rounded-xl bg-emerald-50 text-xl text-emerald-800">✦</div><h3 class="mt-4 text-base font-extrabold text-slate-900">{{ $category->name }}</h3><p class="mt-2 min-h-12 text-xs leading-5 text-slate-600">{{ $category->description }}</p><div class="mt-4 text-xs font-extrabold text-emerald-800">{{ $sections['category_action_label']??'' }} →</div></a>@empty<div class="rounded-xl border border-dashed border-slate-300 p-6 text-sm text-slate-500">{{ $sections['services_empty_state']??'' }}</div>@endforelse
+    {{-- ============ CATEGORY STRIP ============ --}}
+    <section class="kad-full relative z-10 -mt-6">
+        <div class="mx-auto grid max-w-7xl grid-cols-2 gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl sm:grid-cols-4 lg:grid-cols-7">
+            @foreach($rvCategories as $cat)
+                <a href="{{ $cat['url'] }}" class="group flex flex-col items-center gap-2 rounded-xl border border-slate-100 bg-white px-2 py-4 text-center transition hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md">
+                    <span class="flex h-11 w-11 items-center justify-center rounded-lg bg-blue-50 text-xl">{{ $cat['icon'] }}</span>
+                    <span class="text-[11px] font-extrabold leading-tight text-slate-800 group-hover:text-[#1d4ed8]">{{ $cat['label'] }}</span>
+                </a>
+            @endforeach
         </div>
-    </div></section>
+    </section>
 
-    <section class="kad-full bg-white py-14 md:py-18"><div class="mx-auto max-w-7xl">
-        <div class="flex flex-wrap items-end justify-between gap-3"><div><div class="text-xs font-black uppercase tracking-[.18em] text-emerald-700">{{ $sections['featured_eyebrow']??'' }}</div><h2 class="kad-h2 mt-3 font-extrabold tracking-tight text-slate-950">{{ $sections['featured_title']??'' }}</h2><p class="mt-2 text-sm text-slate-600">{{ $sections['featured_description']??'' }}</p></div><a href="/services" class="text-xs font-extrabold text-emerald-800">{{ $sections['featured_all_link_label']??'' }} →</a></div>
-        <div class="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">@forelse($featuredServices as $service)<article class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><a href="/projects?service={{ $service->id }}" class="block"><img src="{{ asset($service->image_path?:'/images/remitova/service-default.svg') }}" alt="{{ $service->name }}" loading="lazy" class="h-44 w-full bg-slate-100 object-cover"><div class="p-4"><div class="text-[10px] font-bold uppercase tracking-wide text-emerald-700">{{ $service->category?->name }}</div><h3 class="mt-2 line-clamp-2 font-extrabold text-slate-900">{{ $service->name }}</h3><p class="mt-2 line-clamp-2 text-xs leading-5 text-slate-500">{{ $service->summary }}</p><div class="mt-4 flex items-center justify-between gap-2"><span class="text-xs font-extrabold">{{ $sections['service_price_prefix']??'' }} {{ tenant_money((float) $service->starting_price, $service->currency) }}</span><span class="text-xs font-black text-emerald-800">{{ $sections['service_action_label']??'' }} →</span></div></div></a></article>@empty<div class="col-span-full rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">{{ $sections['featured_empty_state']??'' }}</div>@endforelse</div>
-    </div></section>
+    {{-- ============ WHMCS HOSTING PACKAGES ============ --}}
+    <section class="kad-full py-14 md:py-20">
+        <div class="mx-auto max-w-7xl">
+            <div class="mb-8 text-center">
+                <span class="inline-block rounded-full bg-[#1d4ed8] px-4 py-1.5 text-[11px] font-black uppercase tracking-wide text-white">WHMCS Hosting Packages Here</span>
+                <h2 class="mt-4 text-2xl font-black tracking-tight text-slate-950 md:text-4xl">Choose the Perfect<br>Hosting Plan</h2>
+                <p class="mx-auto mt-3 max-w-md text-sm leading-6 text-slate-600">Fast, secure and reliable hosting packages for your website, business or online store.</p>
+                <a href="/hosting" class="mt-4 inline-flex items-center gap-1 text-sm font-extrabold text-[#1d4ed8] hover:underline">View All Hosting Plans →</a>
+            </div>
+            <div class="grid gap-5 md:grid-cols-3">
+                @foreach($rvHostingPlans as $plan)
+                    <div class="relative flex flex-col rounded-2xl border {{ $plan['popular']?'border-[#1d4ed8] bg-white shadow-2xl ring-2 ring-[#1d4ed8]/30 md:-translate-y-3':'border-slate-200 bg-white shadow-sm' }} p-6">
+                        @if($plan['popular'])<span class="absolute -top-3.5 left-1/2 -translate-x-1/2 rounded-full bg-[#1d4ed8] px-5 py-1.5 text-[11px] font-black text-white">Most Popular</span>@endif
+                        <div class="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-2xl">🚀</div>
+                        <h3 class="mt-4 text-lg font-black text-slate-950">{{ $plan['name'] }}</h3>
+                        <p class="mt-1 text-xs text-slate-500">{{ $plan['tag'] }}</p>
+                        <div class="mt-4 flex items-baseline gap-1">
+                            <span class="text-sm font-bold text-slate-500">KSh</span>
+                            <span class="text-4xl font-black tracking-tight text-[#1d4ed8]">{{ $plan['price'] }}</span>
+                            <span class="text-sm font-semibold text-slate-500">/mo</span>
+                        </div>
+                        <ul class="mt-5 space-y-2.5 text-sm text-slate-600">
+                            @foreach($plan['features'] as $feature)
+                                <li class="flex items-center gap-2"><span class="flex h-4 w-4 items-center justify-center rounded-full bg-[#15803d] text-[9px] text-white">✓</span>{{ $feature }}</li>
+                            @endforeach
+                        </ul>
+                        <a href="/cart.php" class="mt-6 inline-flex min-h-[44px] items-center justify-center rounded-lg {{ $plan['popular']?'bg-[#1d4ed8] hover:bg-blue-800':'bg-[#0b1325] hover:bg-slate-800' }} px-4 text-sm font-extrabold text-white transition">Order Now →</a>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    </section>
 
-    <section class="kad-full py-14 md:py-18"><div class="mx-auto max-w-7xl">
-        <div class="max-w-2xl"><div class="text-xs font-black uppercase tracking-[.18em] text-emerald-700">{{ $sections['packages_eyebrow']??'' }}</div><h2 class="kad-h2 mt-3 font-extrabold tracking-tight text-slate-950">{{ $sections['packages_title']??'' }}</h2><p class="mt-3 text-sm leading-6 text-slate-600">{{ $sections['packages_description']??'' }}</p></div>
-        <div class="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">@forelse($featuredPackages as $package)<article class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"><img src="{{ asset($package->image_path?:'/images/remitova/service-default.svg') }}" alt="{{ $package->name }}" loading="lazy" class="h-36 w-full bg-slate-100 object-cover"><div class="p-5"><div class="text-[10px] font-bold uppercase tracking-wide text-emerald-700">{{ $package->package_type }}</div><h3 class="mt-2 text-lg font-extrabold">{{ $package->name }}</h3><p class="mt-2 min-h-10 text-xs leading-5 text-slate-500">{{ $package->description }}</p><div class="mt-4 text-xl font-black">{{ tenant_money((float) $package->price, $package->currency) }} <span class="text-xs font-semibold text-slate-500">/ {{ str_replace('_',' ',$package->billing_cycle) }}</span></div>@if($package->features)<ul class="mt-4 space-y-2 text-xs text-slate-600">@foreach(array_slice($package->features,0,4) as $feature)<li>✓ {{ $feature }}</li>@endforeach</ul>@endif<form method="post" action="/orders" class="mt-5">@csrf<input type="hidden" name="package_id" value="{{ $package->id }}"><button class="min-h-10 w-full rounded-lg bg-[#0b1325] px-4 text-xs font-bold text-white">{{ $sections['package_request_label']??'' }}</button></form><p class="mt-2 text-[10px] text-slate-400">{{ $sections['package_signin_note']??'' }}</p></div></article>@empty<div class="col-span-full rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">{{ $sections['packages_empty_state']??'' }}</div>@endforelse</div>
-    </div></section>
+    {{-- ============ WHMCS DOMAINS SEARCH ============ --}}
+    <section id="domain-search" class="kad-full overflow-hidden bg-[#0b1325] py-14 text-white md:py-16">
+        <div class="mx-auto grid max-w-7xl items-center gap-8 lg:grid-cols-[1.1fr_1fr]">
+            <div>
+                <span class="inline-block rounded-full bg-[#1d4ed8] px-4 py-1.5 text-[11px] font-black uppercase tracking-wide text-white">WHMCS Domains Search Here</span>
+                <h2 class="mt-4 text-2xl font-black tracking-tight md:text-3xl">Find and register your ideal<br>domain name today!</h2>
+                <p class="mt-3 max-w-md text-sm leading-6 text-slate-300">Search across hundreds of extensions and secure the perfect address for your brand.</p>
+                <form method="get" action="/domains" class="mt-6 flex flex-col gap-3 sm:flex-row" id="rv-domain-form">
+                    <label class="sr-only" for="rv-sld">Domain name</label>
+                    <input id="rv-sld" name="sld" required maxlength="63" pattern="[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?" placeholder="Enter your domain name..." class="min-h-[52px] flex-1 rounded-lg border border-white/20 bg-white px-4 text-sm font-semibold text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#5ec8f2]">
+                    <label class="sr-only" for="rv-tld">Extension</label>
+                    <select id="rv-tld" name="tld" class="min-h-[52px] rounded-lg border border-white/20 bg-white px-3 text-sm font-bold text-slate-900 focus:outline-none">
+                        @foreach(['co.ke','ke','com','net','org','africa','info'] as $tldOption)
+                            <option value="{{ $tldOption }}" @selected(($sections['domain_default_tld']??'co.ke')===$tldOption)> .{{ $tldOption }}</option>
+                        @endforeach
+                    </select>
+                    <button class="min-h-[52px] rounded-lg bg-[#dc2626] px-6 text-sm font-extrabold text-white transition hover:bg-[#b91c1c]">Search Domain →</button>
+                </form>
+                <div class="mt-4 flex flex-wrap gap-2">
+                    @foreach(['ke','com.ke','net','org','africa','info'] as $chip)
+                        <button type="button" data-tld="{{ $chip }}" class="rv-tld-chip rounded-full border border-white/25 bg-white/10 px-3.5 py-1.5 text-[11px] font-bold text-slate-200 transition hover:border-[#5ec8f2] hover:bg-white/20">.{{ $chip }}</button>
+                    @endforeach
+                </div>
+            </div>
+            <div class="relative hidden lg:block" aria-hidden="true">
+                <div class="absolute inset-0 rounded-full bg-gradient-to-br from-[#1d4ed8]/40 to-[#5ec8f2]/10 blur-2xl"></div>
+                <div class="relative mx-auto flex h-64 w-64 items-center justify-center rounded-full border border-white/15 bg-white/5 text-[110px] shadow-[0_0_80px_rgba(94,200,242,.25)]">🌍</div>
+            </div>
+        </div>
+    </section>
 
-    <section id="domain-search" class="kad-full bg-[#0b1325] py-14 text-white md:py-18"><div class="mx-auto grid max-w-7xl gap-8 lg:grid-cols-[1fr_1fr] lg:items-center"><div><div class="text-xs font-black uppercase tracking-[.18em] text-[#baf365]">{{ $sections['domains_eyebrow']??'' }}</div><h2 class="mt-3 text-3xl font-extrabold tracking-tight">{{ $sections['domains_title']??'' }}</h2><p class="mt-3 max-w-xl text-sm leading-6 text-slate-300">{{ $sections['domains_description']??'' }}</p></div><div class="rounded-2xl border border-white/10 bg-white/5 p-5">
-        <form method="post" action="/domains/search" class="flex flex-col gap-3 sm:flex-row">@csrf<label class="sr-only" for="domain-label">{{ $sections['domains_form_label']??'' }}</label><input id="domain-label" name="label" required maxlength="63" value="{{ old('label') }}" placeholder="{{ $sections['domains_search_placeholder']??'' }}" class="min-h-12 flex-1 rounded-lg border border-white/20 bg-white px-4 text-sm text-slate-900"><label class="sr-only" for="domain-tld">{{ $sections['domains_extension_label']??'' }}</label><select id="domain-tld" name="tld" class="min-h-12 rounded-lg border border-white/20 bg-white px-3 text-sm text-slate-900">@foreach(\App\Services\Remitova\DomainAvailabilityService::SUPPORTED_TLDS as $tld)<option value="{{ $tld }}" @selected(old('tld')===$tld)>.{{ $tld }}</option>@endforeach</select><button class="min-h-12 rounded-lg bg-[#dc2626] px-5 text-sm font-extrabold">{{ $sections['domains_search_label']??'' }}</button></form>
-        @if($domainSearchResult)<div class="mt-4 rounded-xl border px-4 py-3 {{ $domainSearchResult['status']==='available'?'border-emerald-300/30 bg-emerald-300/10':'border-amber-300/30 bg-amber-300/10' }}"><div class="font-extrabold">{{ $domainSearchResult['domain'] }} · {{ ucfirst($domainSearchResult['status']) }}</div><p class="mt-1 text-xs text-slate-200">{{ $domainSearchResult['message'] }}</p>@if($domainSearchResult['status']==='available')<form method="post" action="/domains/request" class="mt-3">@csrf<input type="hidden" name="domain" value="{{ $domainSearchResult['domain'] }}"><button class="rounded-lg bg-white px-4 py-2 text-xs font-extrabold text-slate-900">{{ $sections['domains_request_label']??'' }}</button><p class="mt-2 text-[10px] text-slate-300">{{ $sections['domains_request_note']??'' }}</p></form>@endif</div>@endif
-        <p class="mt-3 text-[10px] leading-4 text-slate-400">{{ $sections['domains_availability_note']??'' }}</p>
-    </div></div></section>
+    {{-- ============ WHY CHOOSE ============ --}}
+    <section class="kad-full py-14 md:py-20">
+        <div class="mx-auto max-w-7xl">
+            <div class="text-center">
+                <h2 class="text-2xl font-black tracking-tight text-slate-950 md:text-4xl">Why Choose Remitova?</h2>
+                <p class="mt-3 text-sm text-slate-600">More than a hosting provider — a complete IT partner.</p>
+            </div>
+            <div class="mt-9 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                @foreach($rvWhy as $why)
+                    <div class="rounded-2xl border border-slate-200 bg-white p-5 text-center shadow-sm transition hover:-translate-y-1 hover:shadow-lg">
+                        <div class="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-2xl">{{ $why['icon'] }}</div>
+                        <h3 class="mt-3 text-sm font-black text-slate-950">{{ $why['title'] }}</h3>
+                        <p class="mt-1.5 text-xs leading-5 text-slate-500">{{ $why['text'] }}</p>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    </section>
 
-    <section class="kad-full py-14 md:py-18"><div class="mx-auto max-w-7xl"><div class="max-w-2xl"><div class="text-xs font-black uppercase tracking-[.18em] text-emerald-700">{{ $sections['capabilities_eyebrow']??'' }}</div><h2 class="kad-h2 mt-3 font-extrabold tracking-tight text-slate-950">{{ $sections['capabilities_title']??'' }}</h2><p class="mt-3 text-sm leading-6 text-slate-600">{{ $sections['capabilities_description']??'' }}</p></div><div class="mt-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">@foreach($homeCategories as $category)<a href="/services/{{ $category->slug }}" class="rounded-xl border border-slate-200 bg-white p-5 transition hover:border-emerald-300 hover:shadow-md"><div class="text-2xl text-emerald-800">✦</div><h3 class="mt-3 font-extrabold">{{ $category->name }}</h3><p class="mt-2 text-xs leading-5 text-slate-500">{{ $category->description }}</p></a>@endforeach</div></div></section>
+    {{-- ============ COMPREHENSIVE SERVICES ============ --}}
+    <section class="kad-full bg-white py-14 md:py-20">
+        <div class="mx-auto max-w-7xl">
+            <div class="text-center">
+                <span class="inline-block rounded-full bg-[#1d4ed8] px-4 py-1.5 text-[11px] font-black uppercase tracking-wide text-white">Our Comprehensive Services</span>
+                <h2 class="mt-4 text-2xl font-black tracking-tight text-slate-950 md:text-4xl">Everything You Need for Digital Success</h2>
+                <p class="mt-3 text-sm text-slate-600">From hosting to cloud solutions, we've got you covered.</p>
+            </div>
+            <div class="mt-9 grid items-start gap-8 lg:grid-cols-[1.6fr_1fr]">
+                <div class="grid gap-4 sm:grid-cols-2">
+                    @foreach($rvServices as $service)
+                        <a href="{{ $service['url'] }}" class="group flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-4 transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-md">
+                            <span class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-xl">{{ $service['icon'] }}</span>
+                            <span>
+                                <span class="block text-sm font-black text-slate-950 group-hover:text-[#1d4ed8]">{{ $service['title'] }}</span>
+                                <span class="mt-0.5 block text-xs leading-5 text-slate-500">{{ $service['text'] }}</span>
+                            </span>
+                        </a>
+                    @endforeach
+                </div>
+                <div class="relative mx-auto w-full max-w-sm">
+                    <img src="{{ asset('/images/remitova/team-portrait.jpg') }}" alt="Remitova IT consultant" loading="lazy" class="w-full rounded-3xl object-cover shadow-xl" style="aspect-ratio:4/5">
+                    <div class="absolute -left-3 top-6 rotate-[-6deg] rounded-xl bg-[#1d4ed8] px-4 py-2.5 text-center text-sm font-black leading-tight text-white shadow-lg">Your Vision...<br>Our Technology!</div>
+                </div>
+            </div>
+        </div>
+    </section>
 
-    <section class="kad-full pb-14"><div class="mx-auto flex max-w-7xl flex-col items-start justify-between gap-5 rounded-2xl border border-emerald-100 bg-emerald-50 p-6 md:flex-row md:items-center md:p-8"><div><h2 class="text-xl font-extrabold text-slate-950">{{ $sections['closing_title']??'' }}</h2><p class="mt-2 text-sm text-slate-600">{{ $sections['closing_description']??'' }}</p></div><a href="{{ $sections['closing_cta_url']??'/projects' }}" class="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-[#0b1325] px-5 text-sm font-bold text-white hover:bg-slate-800">{{ $sections['closing_cta_label']??'' }} <span>→</span></a></div></section>
+    {{-- ============ HOW IT WORKS ============ --}}
+    <section class="kad-full py-14 md:py-18">
+        <div class="mx-auto max-w-5xl text-center">
+            <h2 class="text-2xl font-black tracking-tight text-slate-950 md:text-4xl">How It Works</h2>
+            <p class="mt-3 text-sm text-slate-600">Get started in just 3 simple steps</p>
+            <div class="mt-10 grid gap-8 md:grid-cols-3">
+                @foreach([
+                    ['n'=>'1','icon'=>'🛒','title'=>'Choose a Service','text'=>'Pick the plan that suits you.'],
+                    ['n'=>'2','icon'=>'💳','title'=>'Make Payment','text'=>'Secure & easy checkout.'],
+                    ['n'=>'3','icon'=>'✅','title'=>'Start Using','text'=>'Enjoy our services.'],
+                ] as $step)
+                    <div class="relative flex flex-col items-center">
+                        <div class="flex h-12 w-12 items-center justify-center rounded-full bg-[#1d4ed8] text-lg font-black text-white">{{ $step['n'] }}</div>
+                        <div class="mt-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-2xl">{{ $step['icon'] }}</div>
+                        <h3 class="mt-3 text-base font-black text-slate-950">{{ $step['title'] }}</h3>
+                        <p class="mt-1.5 text-xs text-slate-500">{{ $step['text'] }}</p>
+                    </div>
+                @endforeach
+            </div>
+        </div>
+    </section>
+
+    {{-- ============ EXPLORE WHMCS FEATURES ============ --}}
+    <section class="kad-full overflow-hidden rounded-3xl bg-gradient-to-r from-[#0b1325] to-[#123055] py-12 text-white md:py-14">
+        <div class="mx-auto grid max-w-7xl items-center gap-8 lg:grid-cols-[1fr_1.4fr_auto]">
+            <div>
+                <h2 class="text-xl font-black leading-snug md:text-2xl">Explore WHMCS<br>Features on Our Website</h2>
+                <p class="mt-3 text-xs leading-5 text-slate-300">Manage your hosting, domains and billing with ease using WHMCS.</p>
+                <a href="/clientarea.php" class="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#1d4ed8] px-5 text-sm font-extrabold text-white transition hover:bg-blue-700">Go to Client Area →</a>
+            </div>
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                @foreach($rvWhmcsFeatures as $feature)
+                    <a href="{{ $feature['url'] }}" class="rounded-xl border border-white/10 bg-white/5 p-3.5 transition hover:bg-white/10">
+                        <span class="text-lg">{{ $feature['icon'] }}</span>
+                        <span class="mt-1.5 block text-xs font-black">{{ $feature['title'] }}</span>
+                        <span class="mt-0.5 block text-[10px] leading-4 text-slate-400">{{ $feature['text'] }}</span>
+                    </a>
+                @endforeach
+            </div>
+            <div class="hidden items-center justify-center rounded-2xl border border-white/15 bg-white/10 px-8 py-10 lg:flex">
+                <span class="text-3xl font-black tracking-tight text-white">WHM<span class="text-[#5ec8f2]">CS</span></span>
+            </div>
+        </div>
+    </section>
+
+    {{-- ============ TESTIMONIALS ============ --}}
+    <section class="kad-full py-14 md:py-18">
+        <div class="mx-auto max-w-7xl text-center">
+            <h2 class="text-2xl font-black tracking-tight text-slate-950 md:text-4xl">What Our Clients Say</h2>
+            <p class="mt-3 text-sm text-slate-600">Trusted by individuals, businesses and organizations worldwide.</p>
+            <div class="mt-9 grid gap-5 md:grid-cols-3">
+                @foreach($rvTestimonials as $t)
+                    <figure class="rounded-2xl border border-slate-200 bg-white p-6 text-left shadow-sm">
+                        <div class="flex items-center gap-3">
+                            <span class="flex h-12 w-12 items-center justify-center rounded-full bg-[#0b1325] text-sm font-black text-white">{{ $t['initials'] }}</span>
+                            <figcaption>
+                                <div class="text-sm font-black text-slate-950">{{ $t['name'] }}</div>
+                                <div class="text-[11px] text-slate-500">{{ $t['role'] }}</div>
+                            </figcaption>
+                        </div>
+                        <blockquote class="mt-4 text-sm italic leading-6 text-slate-600">"{{ $t['quote'] }}"</blockquote>
+                        <div class="mt-3 text-sm tracking-widest text-amber-400">★★★★★</div>
+                    </figure>
+                @endforeach
+            </div>
+        </div>
+    </section>
+
+    {{-- ============ CLOSING CTA ============ --}}
+    <section class="kad-full pb-16">
+        <div class="mx-auto flex max-w-7xl flex-col items-start justify-between gap-5 rounded-2xl bg-[#0b1325] p-7 text-white md:flex-row md:items-center md:p-9">
+            <div>
+                <h2 class="text-xl font-black md:text-2xl">{{ $sections['closing_title']??'Ready to Transform Your Online Presence?' }}</h2>
+                <p class="mt-2 text-sm text-slate-300">{{ $sections['closing_description']??'Join thousands of satisfied customers and get started today with Remitova.' }}</p>
+            </div>
+            <a href="{{ $sections['closing_cta_url']??'/hosting' }}" class="inline-flex min-h-[48px] shrink-0 items-center gap-2 rounded-lg bg-[#dc2626] px-7 text-sm font-extrabold text-white transition hover:bg-[#b91c1c]">{{ $sections['closing_cta_label']??'Get Started Now' }} <span>→</span></a>
+        </div>
+    </section>
+
 </div>
+@push('head')
+<script>
+document.addEventListener('click', function (e) {
+    var chip = e.target.closest('.rv-tld-chip');
+    if (!chip) return;
+    var sel = document.getElementById('rv-tld');
+    if (sel) sel.value = chip.getAttribute('data-tld');
+});
+</script>
+@endpush
 @endsection
