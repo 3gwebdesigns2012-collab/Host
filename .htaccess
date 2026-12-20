@@ -107,7 +107,7 @@ ServerSignature Off
     # Admin straight-SSO landing: root-based URL, never a folder navigation.
     RewriteCond %{DOCUMENT_ROOT}/whmcs/whmadmin -d
     RewriteRule ^whmadmin(/.*)?$ whmcs/whmadmin$1 [L,NC,QSA]
-    RewriteCond %{DOCUMENT_ROOT}/whmcs/whmadmin/index.php -f
+    RewriteCond %{DOCUMENT_ROOT}/whmcs/whmadmin -d
     RewriteRule ^admin-portal/?$ whmcs/whmadmin/index.php [L,NC,QSA]
 
     # Native WHMCS endpoints at root (in-app links, gateway IPN/callbacks,
@@ -133,6 +133,11 @@ ServerSignature Off
     # Remove this rule once the install is complete.
     RewriteCond %{DOCUMENT_ROOT}/whmcs/install/install.php -f
     RewriteRule ^install\.php$ whmcs/install/install.php [L,NC,QSA]
+
+    # WHMCS admin issues script-dir redirects (/whmcs/whmadmin/...) — send
+    # browsers back to the root mount instead (307 preserves the login POST).
+    RewriteCond %{THE_REQUEST} \s/whmcs/whmadmin [NC]
+    RewriteRule ^whmcs/whmadmin(/.*)?$ whmadmin$1 [R=307,L,NC,QSA]
 
     # The WHMCS app directory itself is never browser-addressable: all access
     # is through the root mounts above (gateway callbacks arrive root-based).
