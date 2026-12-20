@@ -271,6 +271,45 @@ if (isset($q['rvstage'])) {
             }
             $log('  tblpricing rows total: ' . $C::table('tblpricing')->count());
             $log('PRICED-DONE');
+        } elseif ($stage === 'cfgdump') {
+            foreach ($C::table('tblconfiguration')->get(['setting', 'value']) as $r) {
+                $v = (string) $r->value;
+                if (preg_match('/key|secret|token|pass|salt/i', $r->setting) && $v !== '') {
+                    $v = '<masked len ' . strlen($v) . '>';
+                }
+                if (strlen($v) > 300) {
+                    $v = substr($v, 0, 300) . '…';
+                }
+                $log('  ' . $r->setting . ' = ' . $v);
+            }
+            // store HTML: products rendered?
+            $ctx = stream_context_create(['http' => [
+                'method' => 'GET',
+                'header' => "Host: remitova.co.ke\r\nUser-Agent: rv-hop/cfg\r\nX-Forwarded-Proto: https\r\nConnection: close\r\n",
+                'timeout' => 15, 'follow_location' => 1, 'ignore_errors' => true,
+            ], 'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
+            $store = (string) @file_get_contents('https://remitova.co.ke/cart.php', false, $ctx);
+            $log('== store len=' . strlen($store) . ' ==');
+            foreach (['Starter', 'Business', 'Pro', '299', '599', '999', 'KSh', 'Could not load'] as $mk) {
+                $log('  ' . $mk . ': ' . (stripos($store, $mk) !== false ? 'FOUND' : 'no'));
+            }
+            if (preg_match_all('/<form[^>]*>/i', $store, $m)) {
+                $log('  store forms: ' . implode(' | ', array_slice($m[0], 0, 6)));
+            }
+            // domain search page: captcha markup + form action
+            $dom = (string) @file_get_contents('https://remitova.co.ke/cart.php?a=add&domain=register&query=examplebrand', false, $ctx);
+            $log('== domain page len=' . strlen($dom) . ' ==');
+            foreach (['g-recaptcha', 'recaptcha', 'captcha', 'btn-recaptcha', 'frmDomainChecker', 'inputPassword'] as $mk) {
+                $log('  ' . $mk . ': ' . (stripos($dom, $mk) !== false ? 'FOUND' : 'no'));
+            }
+            if (preg_match('/<form[^>]*frmDomainChecker[^>]*>/i', $dom, $m)) {
+                $log('  dc form: ' . $m[0]);
+            }
+            $i = stripos($dom, 'captcha');
+            if ($i !== false) {
+                $log('  captcha-ctx: ' . trim(preg_replace('/\s+/', ' ', substr($dom, max(0, $i - 200), 450))));
+            }
+            $log('CFGDUMP-DONE');
         } elseif ($stage === 'admincheck') {
             foreach ($C::select("SHOW TABLES LIKE '%admin%'") as $row) {
                 $t = reset($row);
