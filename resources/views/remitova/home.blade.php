@@ -2,9 +2,9 @@
 @php
     $sections=$homeSections??[];
     $brand=\App\Support\BrandingConfig::site();
-    $heroTitle=$sections['hero_title']??$cmsPage?->title??'Power Your Online Success';
-    $heroHighlight=$sections['hero_highlight']??'with Remitova';
-    $heroDescription=$sections['hero_description']??$cmsPage?->subtitle??'Reliable web hosting, powerful IT solutions and expert support — all in one place.';
+    $heroTitle='Power Your Online Success';
+    $heroHighlight='with Remitova';
+    $heroDescription='Reliable web hosting, powerful IT solutions and expert support — all in one place.';
     $activeTenant = app()->bound('tenant') ? app('tenant') : null;
     $isPrimaryTenant = ! $activeTenant || $activeTenant->is_primary;
     $resolvedHomeMeta = \App\Support\SeoMetaResolver::resolveHomeMeta(null, $activeTenant, null, $brand);
@@ -85,13 +85,13 @@
                 <h1 class="text-3xl font-black leading-[1.12] tracking-tight md:text-5xl">{{ $heroTitle }}<br><span class="text-[#5ec8f2]">{{ $heroHighlight }}</span></h1>
                 <p class="mt-5 max-w-xl text-sm leading-6 text-slate-300 md:text-base">{{ $heroDescription }}</p>
                 <div class="mt-6 flex flex-wrap gap-x-6 gap-y-2 text-xs font-bold text-slate-200 md:text-sm">
-                    @foreach(($sections['trust_points']??['99.9% Uptime','Free SSL Certificates','24/7 Expert Support']) as $point)
+                    @foreach(['99.9% Uptime','Free SSL Certificates','24/7 Expert Support'] as $point)
                         <span class="inline-flex items-center gap-2"><span class="flex h-5 w-5 items-center justify-center rounded-full bg-[#15803d] text-[10px] text-white">✓</span>{{ $point }}</span>
                     @endforeach
                 </div>
                 <div class="mt-8 flex flex-wrap gap-3">
-                    <a href="{{ $sections['primary_cta_url']??'/hosting' }}" class="inline-flex min-h-[48px] items-center gap-2 rounded-lg bg-[#dc2626] px-7 text-sm font-extrabold text-white shadow-lg transition hover:bg-[#b91c1c]">{{ $sections['primary_cta_label']??'Get Started Now' }} <span aria-hidden="true">→</span></a>
-                    <a href="{{ $sections['secondary_cta_url']??'/services' }}" class="inline-flex min-h-[48px] items-center gap-2 rounded-lg border border-white/30 bg-white/10 px-7 text-sm font-bold text-white transition hover:bg-white/20"><span aria-hidden="true">▶</span>{{ $sections['secondary_cta_label']??'Explore Services' }}</a>
+                    <a href="/hosting" class="inline-flex min-h-[48px] items-center gap-2 rounded-lg bg-[#dc2626] px-7 text-sm font-extrabold text-white shadow-lg transition hover:bg-[#b91c1c]">Get Started Now <span aria-hidden="true">→</span></a>
+                    <a href="/services" class="inline-flex min-h-[48px] items-center gap-2 rounded-lg border border-white/30 bg-white/10 px-7 text-sm font-bold text-white transition hover:bg-white/20"><span aria-hidden="true">▶</span>Explore Services</a>
                 </div>
             </div>
         </div>
@@ -296,10 +296,10 @@
     <section class="kad-full pb-16">
         <div class="mx-auto flex max-w-7xl flex-col items-start justify-between gap-5 rounded-2xl bg-[#0b1325] p-7 text-white md:flex-row md:items-center md:p-9">
             <div>
-                <h2 class="text-xl font-black md:text-2xl">{{ $sections['closing_title']??'Ready to Transform Your Online Presence?' }}</h2>
-                <p class="mt-2 text-sm text-slate-300">{{ $sections['closing_description']??'Join thousands of satisfied customers and get started today with Remitova.' }}</p>
+                <h2 class="text-xl font-black md:text-2xl">Ready to Transform Your Online Presence?</h2>
+                <p class="mt-2 text-sm text-slate-300">Join thousands of satisfied customers and get started today with Remitova.</p>
             </div>
-            <a href="{{ $sections['closing_cta_url']??'/hosting' }}" class="inline-flex min-h-[48px] shrink-0 items-center gap-2 rounded-lg bg-[#dc2626] px-7 text-sm font-extrabold text-white transition hover:bg-[#b91c1c]">{{ $sections['closing_cta_label']??'Get Started Now' }} <span>→</span></a>
+            <a href="/hosting" class="inline-flex min-h-[48px] shrink-0 items-center gap-2 rounded-lg bg-[#dc2626] px-7 text-sm font-extrabold text-white transition hover:bg-[#b91c1c]">Get Started Now <span>→</span></a>
         </div>
     </section>
 
