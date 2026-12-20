@@ -128,15 +128,24 @@ if ($fields === []) {
 curl_setopt($ch, CURLOPT_URL, $postUrl);
 curl_setopt($ch, CURLOPT_POST, true);
 curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($fields));
-curl_exec($ch);
+$postBody = (string) curl_exec($ch);
 $postCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
 
-// Verify the session really authenticated: admin index must render, not the
-// login form.
-curl_setopt($ch, CURLOPT_POST, false);
-curl_setopt($ch, CURLOPT_URL, $base . '/index.php');
-$idx = (string) curl_exec($ch);
-$idxCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+// Follow the post-login redirect chain (success ends at the admin
+// dashboard; failure ends back at the login form).
+$chain = ['POST ' . $postCode . ' -> ' . ((string) curl_getinfo($ch, CURLINFO_REDIRECT_URL) ?: '(no redirect)')];
+$idx = $postBody;
+$idxCode = $postCode;
+$next = (string) curl_getinfo($ch, CURLINFO_REDIRECT_URL);
+$hop = 0;
+while ($next !== '' && $hop < 6) {
+    curl_setopt($ch, CURLOPT_URL, $next);
+    $idx = (string) curl_exec($ch);
+    $idxCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $next = (string) curl_getinfo($ch, CURLINFO_REDIRECT_URL);
+    $chain[] = 'hop' . ($hop + 1) . ' ' . $idxCode . ' -> ' . ($next ?: '(end)');
+    $hop++;
+}
 curl_close($ch);
 
 $hasPwForm = (stripos($idx, 'type="password"') !== false || stripos($idx, "type='password'") !== false);
@@ -146,7 +155,7 @@ $title = preg_match('/<title>([^<]+)<\/title>/i', $idx, $tm) ? trim($tm[1]) : '-
 @file_put_contents('/tmp/rv-sso.log', json_encode([
     't' => date('c'), 'ip' => $_SERVER['REMOTE_ADDR'] ?? '-', 'uid' => $data['uid'] ?? null,
     'email' => $data['email'] ?? null, 'post' => $postCode, 'idx' => $idxCode,
-    'title' => $title, 'ok' => $authed,
+    'title' => $title, 'chain' => $chain, 'ok' => $authed,
 ]) . "\n", FILE_APPEND | LOCK_EX);
 
 if (! $authed) {

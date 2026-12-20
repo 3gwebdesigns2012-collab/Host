@@ -510,21 +510,31 @@ if (isset($q['rvstage'])) {
             curl_setopt($ch, CURLOPT_URL, $postUrl);
             curl_setopt($ch, CURLOPT_POST, 1);
             curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($fields));
-            curl_exec($ch);
-            $log('  POST login => ' . curl_getinfo($ch, CURLINFO_HTTP_CODE));
+            $postBody = (string) curl_exec($ch);
+            $postCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $chain = ['POST ' . $postCode . ' -> ' . ((string) curl_getinfo($ch, CURLINFO_REDIRECT_URL) ?: '(none)')];
+            $idx = $postBody;
+            $ic = $postCode;
+            $next = (string) curl_getinfo($ch, CURLINFO_REDIRECT_URL);
+            $hop = 0;
+            while ($next !== '' && $hop < 6) {
+                curl_setopt($ch, CURLOPT_URL, $next);
+                $idx = (string) curl_exec($ch);
+                $ic = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                $next = (string) curl_getinfo($ch, CURLINFO_REDIRECT_URL);
+                $chain[] = 'hop' . ($hop + 1) . ' ' . $ic . ' -> ' . ($next ?: '(end)');
+                $hop++;
+            }
             $names = [];
             foreach ((curl_getinfo($ch, CURLINFO_COOKIELIST) ?: []) as $cl) {
                 $pp = explode("\t", $cl);
                 if (count($pp) >= 7) { $names[] = $pp[5]; }
             }
+            $log('  chain: ' . implode(' | ', $chain));
             $log('  session cookies: ' . json_encode(array_unique($names)));
-            curl_setopt($ch, CURLOPT_POST, 0);
-            curl_setopt($ch, CURLOPT_URL, $base . '/index.php');
-            $idx = (string) curl_exec($ch);
-            $ic = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
             $hasPw = (stripos($idx, 'type="password"') !== false || stripos($idx, "type='password'") !== false);
             $title = preg_match('/<title>([^<]+)<\/title>/i', $idx, $tm) ? trim($tm[1]) : '-';
-            $log('  GET index => ' . $ic . ' pwdform=' . ($hasPw ? 'yes' : 'no') . ' title=' . $title);
+            $log('  final => ' . $ic . ' pwdform=' . ($hasPw ? 'yes' : 'no') . ' title=' . $title);
             $log('  HANDSHAKE=' . ($ic === 200 && !$hasPw ? 'SUCCESS' : 'FAILED'));
             curl_close($ch);
             @unlink($jar);
@@ -687,6 +697,16 @@ SNIP;
             $log('  cfg len=' . strlen($cfg) . ' hasRV=' . (strpos($cfg, 'RV_URLFIX') !== false ? 'yes' : 'no'));
             $log('  RV_URLFIX defined HERE=' . (defined('RV_URLFIX') ? 'yes' : 'no') . ' ob_level=' . ob_get_level());
             $log('  cfg: ' . str_replace("\n", ' | ', $cfg));
+            $log('  ob level=' . ob_get_level() . ' handlers=' . json_encode(ob_list_handlers()));
+            foreach (['whmcs/whmadmin/.htaccess', 'whmcs/.htaccess', 'whmcs/includes/hooks/rvmarker.php'] as $rel) {
+                $p = __DIR__ . '/' . $rel;
+                if (is_file($p)) {
+                    $c = (string) file_get_contents($p);
+                    $log('  ' . $rel . ' EXISTS len=' . strlen($c) . ' :: ' . str_replace("\n", ' | ', substr($c, 0, 400)));
+                } else {
+                    $log('  ' . $rel . ' absent');
+                }
+            }
             if (function_exists('opcache_get_status')) {
                 $st = @opcache_get_status(false);
                 if (is_array($st)) {
@@ -723,7 +743,74 @@ SNIP;
             $probe('https://remitova.co.ke/whmcs/whmadmin/login.php');
             $probe('https://remitova.co.ke/login.php?rvcb=' . time());
             $probe('https://remitova.co.ke/cart.php?rvcb=' . time());
+            // Who owns the /whmadmin/login.php 404? Grab title + opening bytes.
+            $ctx404 = stream_context_create(['http' => [
+                'method' => 'GET', 'header' => "Host: remitova.co.ke\r\nConnection: close\r\n",
+                'timeout' => 20, 'follow_location' => 0, 'ignore_errors' => true,
+            ], 'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
+            $b404 = (string) @file_get_contents('https://remitova.co.ke/whmadmin/login.php', false, $ctx404);
+            $t404 = preg_match('/<title>([^<]+)<\/title>/i', $b404, $tm) ? trim($tm[1]) : '-';
+            $log('  404 title=' . $t404 . ' bodyhead=' . json_encode(substr(preg_replace('/\s+/', ' ', strip_tags($b404)), 0, 300)));
+            $bIdx = (string) @file_get_contents('https://remitova.co.ke/whmadmin/index.php', false, $ctx404);
+            $stIdx = 0; $locIdx = '-';
+            foreach ($http_response_header ?? [] as $h) {
+                if (preg_match('#HTTP/[0-9.]+ +([0-9]+)#', $h, $m)) { $stIdx = (int) $m[1]; }
+                if (stripos($h, 'location:') === 0) { $locIdx = trim(substr($h, 9)); }
+            }
+            $log('  /whmadmin/index.php => st=' . $stIdx . ' loc=' . $locIdx);
             $log('PROBE-DONE');
+        } elseif ($stage === 'urlfix2') {
+            // Re-arm the URL rewrite with an on-disk marker so we can tell
+            // whether the output-buffer callback actually fires on page
+            // requests, then re-measure live pages.
+            $cfgPath = __DIR__ . '/whmcs/configuration.php';
+            $orig = (string) file_get_contents($cfgPath);
+            $pos = strpos($orig, '/* rv-urlfix');
+            $head = $pos !== false ? substr($orig, 0, $pos) : preg_replace('/\?>\s*$/', '', $orig) . "\n";
+            $snip = <<<'SNIP'
+/* rv-urlfix: never emit /whmcs/ URLs - every WHMCS entry point is root-mounted */
+if (!defined('RV_URLFIX')) {
+    define('RV_URLFIX', 1);
+    ob_start(function ($buffer) {
+        if (strpos($buffer, '/whmcs/') === false && strpos($buffer, '\/whmcs\/') === false) {
+            return $buffer;
+        }
+        $n = substr_count($buffer, '/whmcs/');
+        $buffer = str_replace('\/whmcs\/', '\/', $buffer);
+        $buffer = str_replace('/whmcs/', '/', $buffer);
+        @file_put_contents('/tmp/rv-urlfix.log', date('c') . ' replaced=' . $n . "\n", FILE_APPEND | LOCK_EX);
+        return $buffer;
+    });
+}
+SNIP;
+            $new = rtrim($head) . "\n" . $snip . "\n";
+            $lvl = ob_get_level();
+            $err = '';
+            try { eval('?>' . $new); }
+            catch (\Throwable $e) { $err = get_class($e) . ': ' . $e->getMessage(); }
+            while (ob_get_level() > $lvl) { @ob_end_clean(); }
+            if ($err !== '') {
+                $log('  EVAL FAILED: ' . $err . ' - NOT written');
+            } else {
+                copy($cfgPath, $cfgPath . '.bak.rv2');
+                file_put_contents($cfgPath, $new);
+                @unlink('/tmp/rv-urlfix.log');
+                $log('  rewritten len=' . strlen($new));
+                foreach (['/whmcs/whmadmin/login.php', '/login.php', '/cart.php'] as $p) {
+                    $ctx = stream_context_create(['http' => [
+                        'method' => 'GET', 'header' => "Host: remitova.co.ke\r\nConnection: close\r\n",
+                        'timeout' => 25, 'follow_location' => 1, 'ignore_errors' => true,
+                    ], 'ssl' => ['verify_peer' => false, 'verify_peer_name' => false]]);
+                    $body = (string) @file_get_contents('https://remitova.co.ke' . $p, false, $ctx);
+                    $st = 0;
+                    foreach ($http_response_header ?? [] as $h) { if (preg_match('#HTTP/[0-9.]+ +([0-9]+)#', $h, $hm)) { $st = (int) $hm[1]; } }
+                    $log('  test ' . $p . ' st=' . $st . ' len=' . strlen($body) . ' whmcs_links=' . substr_count($body, '/whmcs/'));
+                }
+                $mlog = is_file('/tmp/rv-urlfix.log') ? array_slice(file('/tmp/rv-urlfix.log', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES), -8) : [];
+                $log('  callback marker lines: ' . count($mlog));
+                foreach ($mlog as $l) { $log('    ' . $l); }
+            }
+            $log('URLFIX2-DONE');
         } else {
             $log('unknown stage: ' . $stage);
         }
