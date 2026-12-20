@@ -105,8 +105,16 @@ ServerSignature Off
     # root endpoints below instead, so both systems coexist without conflict.
     RewriteCond %{DOCUMENT_ROOT}/whmcs/cart.php -f
     RewriteRule ^(hosting|cart)/?$ whmcs/cart.php [L,NC,QSA]
-    RewriteCond %{DOCUMENT_ROOT}/whmcs/domainchecker.php -f
-    RewriteRule ^domains/?$ /whmcs/domainchecker.php [R=302,L,NC,QSA]
+    # Domain search: /domains hands off to the WHMCS store's domain lookup
+    # (cart.php?a=add&domain=register — the supported flow since WHMCS 7; the
+    # standalone domainchecker.php self-loops in 9.0). Compose query=<sld>.<tld>
+    # from the homepage form params; QSA keeps the raw params alongside.
+    RewriteCond %{DOCUMENT_ROOT}/whmcs/cart.php -f
+    RewriteCond %{QUERY_STRING} (?:^|&)sld=([^&]+)
+    RewriteCond %{QUERY_STRING} (?:^|&)tld=([^&]+)
+    RewriteRule ^domains/?$ /cart.php?a=add&domain=register&query=%1.%2 [R=302,L,NC,QSA]
+    RewriteCond %{DOCUMENT_ROOT}/whmcs/cart.php -f
+    RewriteRule ^domains/?$ /cart.php?a=add&domain=register [R=302,L,NC,QSA]
     RewriteCond %{DOCUMENT_ROOT}/whmcs/index.php -f
     RewriteRule ^index\.php$ whmcs/index.php [L,NC,QSA]
     # Admin straight-SSO landing: root-based URL, never a folder navigation.
@@ -147,7 +155,11 @@ ServerSignature Off
     RewriteCond %{THE_REQUEST} \s/whmcs[/\s?] [NC]
     RewriteCond %{THE_REQUEST} !\s/whmcs/install [NC]
     RewriteCond %{THE_REQUEST} !\s/whmcs/index\.php [NC]
-    RewriteCond %{THE_REQUEST} !\s/whmcs/domainchecker\.php [NC]
+    # Browser-reachable endpoints: WHMCS's own theme emits links and form
+    # actions to these legacy filenames (View Cart, Login, Register, Contact,
+    # Network Status, domain-search POST) — mirror of the root mounts above,
+    # so they must not be denied when requested directly.
+    RewriteCond %{THE_REQUEST} !\s/whmcs/(cart|order|upgrade|domainchecker|viewcart|displaycart|complete|viewinvoice|invoices|clientarea|contact|submitticket|supporttickets|knowledgebase|announcements|affiliates|logout|login|register|reset|resetpassword|verify|modulefunctions|dologin|checkdate|serverstatus)\.php [NC]
     RewriteCond %{THE_REQUEST} !\s/whmcs/assets/ [NC]
     RewriteCond %{THE_REQUEST} !\s/whmcs/templates/ [NC]
     RewriteCond %{THE_REQUEST} !\s/whmcs/modules/ [NC]
