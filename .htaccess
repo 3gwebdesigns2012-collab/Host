@@ -123,11 +123,11 @@ ServerSignature Off
     RewriteRule ^admin-portal/?$ /whmadmin/ [R=302,L,NC]
 
     # Root shims: tiny require-wrappers at the docroot so WHMCS sees a root
-    # SCRIPT_NAME and generates root-based URLs (never /whmcs). The physical
-    # file must win over the mounts below, so pass through first. Temporary —
-    # delete together with the shims at cleanup.
-    RewriteCond %{DOCUMENT_ROOT}/login.php -f
-    RewriteRule ^login\\.php$ - [L]
+    # SCRIPT_NAME and generates root-based URLs (never /whmcs). Any physical
+    # root *.php must win over the mounts below, so pass through first.
+    # Temporary — delete together with the shims at cleanup.
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^([A-Za-z0-9_-]+\\.php)$ - [L]
 
     # Native WHMCS endpoints at root (in-app links, gateway IPN/callbacks,
     # password reset). Root-relative because SystemURL = site root.
@@ -196,6 +196,14 @@ ServerSignature Off
 </FilesMatch>
 
 <IfModule mod_headers.c>
+    # WHMCS issues absolute /whmcs/ Location headers (rp= router hops, admin
+    # login redirect). Point them at root equivalents — the browser never
+    # sees a /whmcs URL. Admin login lands on the Laravel admin login
+    # (one-login rule); everything else lands on the root mounts/shims.
+    Header always edit Location "^/whmcs/whmadmin/login\.php.*$" "/admin/login"
+    Header always edit Location "^https?://remitova\.co\.ke/whmcs/whmadmin/login\.php.*$" "/admin/login"
+    Header always edit Location "^/whmcs/(.*)$" "/$1"
+    Header always edit Location "^https?://remitova\.co\.ke/whmcs/(.*)$" "/$1"
     Header always set X-Content-Type-Options "nosniff"
     Header always set X-Frame-Options "SAMEORIGIN"
     Header always set Referrer-Policy "strict-origin-when-cross-origin"
